@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'config.dart';
 import 'git_repo.dart';
 import 'key_properties.dart';
+import 'logger.dart';
 import 'redactor.dart';
 import 'shell.dart';
 import 'version.dart';
@@ -40,10 +41,11 @@ class BuildFailure implements Exception {
 
 /// Reproduces the prod branch of `build-apk.ps1` on Linux.
 class ApkBuilder {
-  ApkBuilder(this._config, this._redactor);
+  ApkBuilder(this._config, this._redactor, this._logger);
 
   final Config _config;
   final Redactor _redactor;
+  final Logger _logger;
 
   Map<String, String> get _environment => {
         ...gitNoPromptEnv,
@@ -69,6 +71,8 @@ class ApkBuilder {
     Directory(_config.logsDir).createSync(recursive: true);
     final stamp = DateTime.now().toUtc().toIso8601String().replaceAll(RegExp(r'[:.]'), '-');
     final logPath = p.join(_config.logsDir, '$stamp.log');
+    _logger.log('Build log: $logPath');
+
     final sink = File(logPath).openWrite();
     final tail = ListQueue<String>();
 
@@ -79,8 +83,13 @@ class ApkBuilder {
       if (tail.length > _failureTailLines) tail.removeFirst();
     }
 
+    // The full output goes to the log file only; the container log gets one line per
+    // step, so a long silent Gradle phase is not mistaken for a hang.
     Future<void> run(String executable, List<String> args) async {
-      onLine('\$ $executable ${args.join(' ')}');
+      final command = '$executable ${args.join(' ')}';
+      _logger.log('Build step: $command');
+      onLine('\$ $command');
+
       final code = await streamProcess(
         executable,
         args,
