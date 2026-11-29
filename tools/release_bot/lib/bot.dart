@@ -40,7 +40,7 @@ class ReleaseBot {
     final github = GithubClient(token: config.githubToken, owner: config.githubOwner);
     final store = StateStore.load(config.stateFile, initialRecipients: config.ownerIds);
     final notifier = Notifier(telegram, logger, ownerIds: config.ownerIds);
-    final builder = ApkBuilder(config, redactor);
+    final builder = ApkBuilder(config, redactor, logger);
 
     // PR notices come from a separate bot (the Dokploy one): it only sends, never polls,
     // so sharing its token with Dokploy is safe

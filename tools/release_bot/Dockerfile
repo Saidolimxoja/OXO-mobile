@@ -28,6 +28,18 @@ RUN git config --global --add safe.directory '*' \
 # Licenses are normally accepted in the base image; this is a no-op safety net.
 RUN yes | flutter doctor --android-licenses > /dev/null || true
 
+# SDK packages the prod build asks for. Without them Gradle downloads ~2 GB into the
+# container layer on the first build after every redeploy. NDK = `flutter.ndkVersion` of
+# FLUTTER_VERSION, platform = a plugin's compileSdk (the app's own one ships with the base
+# image), CMake = the Flutter Gradle plugin's default. A mismatch after an upgrade is not fatal: Gradle fetches the rest.
+ARG ANDROID_NDK_VERSION=28.2.13676358
+ARG ANDROID_EXTRA_PLATFORM=android-35
+ARG ANDROID_CMAKE_VERSION=3.22.1
+RUN yes | sdkmanager --install \
+        "ndk;$ANDROID_NDK_VERSION" \
+        "platforms;$ANDROID_EXTRA_PLATFORM" \
+        "cmake;$ANDROID_CMAKE_VERSION" > /dev/null
+
 WORKDIR /app
 COPY tools/release_bot/pubspec.yaml tools/release_bot/pubspec.lock ./
 RUN dart pub get
