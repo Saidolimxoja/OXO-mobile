@@ -1,0 +1,14 @@
+name: release_bot
+description: Telegram release bot for the Hudud nazorati Android app (prod APK builds and PR notices).
+publish_to: none
+
+environment:
+  sdk: ^3.5.0
+
+dependencies:
+  http: ^1.2.2
+  path: ^1.9.0
+
+dev_dependencies:
+  lints: ^5.0.0
+  test: ^1.25.0
