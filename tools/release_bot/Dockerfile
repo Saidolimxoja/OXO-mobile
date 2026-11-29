@@ -16,8 +16,10 @@ ARG FLUTTER_VERSION=3.47.7
 ENV FLUTTER_SUPPRESS_ANALYTICS=true \
     CI=true
 
+# Only the one tag, shallow: the base image's Flutter clone is shallow, and
+# `fetch --tags` pulls the whole history (over a million objects)
 RUN git config --global --add safe.directory '*' \
-    && git -C "$FLUTTER_ROOT" fetch --tags origin \
+    && git -C "$FLUTTER_ROOT" fetch --depth 1 origin "refs/tags/$FLUTTER_VERSION:refs/tags/$FLUTTER_VERSION" \
     && git -C "$FLUTTER_ROOT" checkout --force "$FLUTTER_VERSION" \
     && flutter config --no-analytics \
     && flutter --version \
