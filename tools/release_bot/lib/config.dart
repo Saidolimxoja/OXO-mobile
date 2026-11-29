@@ -13,6 +13,7 @@ class ConfigException implements Exception {
 class Config {
   Config({
     required this.telegramBotToken,
+    required this.prBotToken,
     required this.apkChatId,
     required this.ownerIds,
     required this.githubToken,
@@ -40,6 +41,9 @@ class Config {
   static const defaultGradleJvmArgs = '-Xmx3g -XX:MaxMetaspaceSize=1g';
 
   final String telegramBotToken;
+
+  /// Bot that sends PR notices; the main bot when not set.
+  final String prBotToken;
   final String apkChatId;
   final List<int> ownerIds;
   final String githubToken;
@@ -87,8 +91,11 @@ class Config {
       problems.add('POLL_INTERVAL_SECONDS must be a positive integer');
     }
 
+    final telegramBotToken = required('TELEGRAM_BOT_TOKEN');
+
     final config = Config(
-      telegramBotToken: required('TELEGRAM_BOT_TOKEN'),
+      telegramBotToken: telegramBotToken,
+      prBotToken: optional('PR_BOT_TOKEN', telegramBotToken),
       apkChatId: required('APK_CHAT_ID'),
       ownerIds: ownerIds,
       githubToken: required('GITHUB_TOKEN'),
