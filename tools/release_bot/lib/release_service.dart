@@ -8,14 +8,19 @@ import 'html.dart';
 import 'logger.dart';
 import 'notifier.dart';
 import 'release_notes.dart';
+import 'stand.dart';
 import 'state.dart';
+import 'subscriber_broadcast.dart';
 import 'telegram.dart';
 import 'version.dart';
 
 const _failureTextBudget = 3500;
+const _toolsDir = 'tools/';
 
-/// Detects a new version on the release branch, builds it and publishes the result.
-/// Builds are serialized: only one runs at a time.
+/// Builds and publishes both stands:
+/// - prod, when the version on the release branch grows: APK group + subscribers;
+/// - dev, on every new commit of the dev branch: privately to the owners.
+/// Builds are serialized: only one runs at a time, and prod goes first.
 class ReleaseService {
   ReleaseService({
     required Config config,
@@ -25,6 +30,7 @@ class ReleaseService {
     required ApkBuilder builder,
     required TelegramClient telegram,
     required Notifier notifier,
+    required SubscriberBroadcast broadcast,
     required Logger logger,
   })  : _config = config,
         _store = store,
@@ -33,6 +39,7 @@ class ReleaseService {
         _builder = builder,
         _telegram = telegram,
         _notifier = notifier,
+        _broadcast = broadcast,
         _logger = logger;
 
   final Config _config;
@@ -42,55 +49,58 @@ class ReleaseService {
   final ApkBuilder _builder;
   final TelegramClient _telegram;
   final Notifier _notifier;
+  final SubscriberBroadcast _broadcast;
   final Logger _logger;
 
   bool _building = false;
-  String? _failedSha;
+
+  /// A failed commit is not rebuilt automatically (only by `/build`), per stand.
+  final Map<Stand, String> _failedSha = {};
 
   bool get isBuilding => _building;
 
-  /// Periodic check: builds when the version on the release branch grew.
+  /// Periodic check. One build per tick at most: dev waits while prod has something to build.
   Future<void> checkForRelease() async {
     if (_building) return;
 
     await _git.sync();
-    final head = await _git.readHead();
-    final state = _store.state;
+    for (final stand in Stand.values) {
+      final head = await _git.readHead(_config.branchOf(stand));
+      if (_setBaselineIfFirstStart(stand, head) || !_isNew(stand, head) || head.sha == _failedSha[stand]) {
+        continue;
+      }
+      if (stand == Stand.dev && await _onlyToolsChanged(_store.state.lastDevSha!, head.sha)) {
+        _store.state.lastDevSha = head.sha;
+        _store.save();
+        _logger.log('Dev ${head.sha} changes only $_toolsDir, no build');
+        continue;
+      }
 
-    if (state.lastReleasedVersion == null || state.lastReleasedSha == null) {
-      state
-        ..lastReleasedVersion = '${head.version}'
-        ..lastReleasedSha = head.sha;
-      _store.save();
-      _logger.log('First start: baseline set to ${head.version} (${head.sha}), no build');
+      // Another trigger may have started a build while we were fetching.
+      if (!_tryAcquire()) return;
+      await _buildAndPublish(stand, head);
       return;
     }
-
-    final grew = head.version.compareTo(AppVersion.parse(state.lastReleasedVersion!)) > 0;
-    if (!grew || head.sha == _failedSha) return;
-
-    // Another trigger may have started a build while we were fetching.
-    if (!_tryAcquire()) return;
-    await _buildAndPublish(head);
   }
 
-  /// `/build`: builds the current head even if the version did not change.
+  /// `/build`: builds the head of the stand's branch even if nothing changed.
   /// Returns the reply for the chat.
-  Future<String> forceBuild() async {
+  Future<String> forceBuild(Stand stand) async {
     if (_building) return busyReply;
 
+    final branch = _config.branchOf(stand);
     final ReleaseHead head;
     try {
       await _git.sync();
-      head = await _git.readHead();
+      head = await _git.readHead(branch);
     } on Object catch (error) {
-      _logger.log('Cannot read ${_config.releaseBranch}: $error');
-      return 'GitHub ${_config.releaseBranch} ni öqib bölmadi.';
+      _logger.log('Cannot read $branch: $error');
+      return 'GitHub $branch ni öqib bölmadi.';
     }
 
     if (!_tryAcquire()) return busyReply;
-    unawaited(_buildAndPublish(head));
-    return 'Yiğiş boşlandi: ${head.version}';
+    unawaited(_buildAndPublish(stand, head));
+    return '⚙️ Yiğiş boşlandi: ${stand.label} ${head.version} (${shortSha(head.sha)})';
   }
 
   static const busyReply = 'Yiğiş allaqaçon davom etmoqda.';
@@ -101,39 +111,130 @@ class ReleaseService {
     return true;
   }
 
-  Future<void> _buildAndPublish(ReleaseHead head) async {
+  /// On the first start (or the first one with this stand) the current head becomes the
+  /// baseline without a build, so a redeploy does not publish anything by itself.
+  bool _setBaselineIfFirstStart(Stand stand, ReleaseHead head) {
     final state = _store.state;
-    final previous = state.lastReleasedVersion == null ? null : AppVersion.parse(state.lastReleasedVersion!);
+    switch (stand) {
+      case Stand.prod:
+        if (state.lastReleasedVersion != null && state.lastReleasedSha != null) return false;
+        state
+          ..lastReleasedVersion = '${head.version}'
+          ..lastReleasedSha = head.sha;
+      case Stand.dev:
+        if (state.lastDevSha != null) return false;
+        state.lastDevSha = head.sha;
+    }
 
+    _store.save();
+    _logger.log('First start: ${stand.name} baseline set to ${head.version} (${head.sha}), no build');
+    return true;
+  }
+
+  /// A merge that touches only tooling (this bot included) changes nothing in the app,
+  /// so it needs no test build. If the diff cannot be read (e.g. a rewritten history),
+  /// the commit is built.
+  Future<bool> _onlyToolsChanged(String from, String to) async {
     try {
-      _logger.log('Build started: ${head.version} (${head.sha})');
-      final artifacts = await _builder.build(sha: head.sha, version: head.version);
-      final bullets = await _collectNotes(state.lastReleasedSha, head.sha);
-
-      await _telegram.sendMessage(
-        _config.apkChatId,
-        buildReleaseMessage(previous: previous, current: head.version, bullets: bullets),
-      );
-      final fileIds = [
-        await _telegram.sendDocument(_config.apkChatId, artifacts.arm64),
-        await _telegram.sendDocument(_config.apkChatId, artifacts.arm32),
-      ];
-
-      state
-        ..lastReleasedVersion = '${head.version}'
-        ..lastReleasedSha = head.sha
-        ..lastBuildAt = DateTime.now().toUtc().toIso8601String()
-        ..lastReleaseFileIds = fileIds;
-      _store.save();
-      _failedSha = null;
-      _logger.log('Release published: ${head.version}');
+      final paths = await _git.changedPaths(from, to);
+      return paths.isNotEmpty && paths.every((path) => path.startsWith(_toolsDir));
     } on Object catch (error) {
-      _failedSha = head.sha;
-      _logger.log('Release failed: $error');
-      await _reportFailure(head.version, error);
+      _logger.log('Cannot diff $from..$to, building: $error');
+      return false;
+    }
+  }
+
+  bool _isNew(Stand stand, ReleaseHead head) {
+    final state = _store.state;
+    return switch (stand) {
+      Stand.prod => head.version.compareTo(AppVersion.parse(state.lastReleasedVersion!)) > 0,
+      Stand.dev => head.sha != state.lastDevSha,
+    };
+  }
+
+  Future<void> _buildAndPublish(Stand stand, ReleaseHead head) async {
+    try {
+      _logger.log('Build started: ${stand.name} ${head.version} (${head.sha})');
+      final artifacts = await _builder.build(sha: head.sha, version: head.version, stand: stand);
+
+      switch (stand) {
+        case Stand.prod:
+          await _publishProd(head, artifacts);
+        case Stand.dev:
+          await _publishDev(head, artifacts);
+      }
+      _failedSha.remove(stand);
+    } on Object catch (error) {
+      _failedSha[stand] = head.sha;
+      _logger.log('${stand.label} build failed: $error');
+      await _reportFailure(stand, head.version, error);
     } finally {
       _building = false;
     }
+  }
+
+  Future<void> _publishProd(ReleaseHead head, BuildArtifacts artifacts) async {
+    final state = _store.state;
+    final previous = state.lastReleasedVersion == null ? null : AppVersion.parse(state.lastReleasedVersion!);
+    final bullets = await _collectNotes(state.lastReleasedSha, head.sha);
+    final message = buildReleaseMessage(previous: previous, current: head.version, bullets: bullets);
+
+    await _telegram.sendMessage(_config.apkChatId, message);
+    final fileIds = [
+      await _telegram.sendDocument(_config.apkChatId, artifacts.arm64),
+      await _telegram.sendDocument(_config.apkChatId, artifacts.arm32),
+    ];
+
+    // Saved before the broadcast: a failure there must not republish the release.
+    state
+      ..lastReleasedVersion = '${head.version}'
+      ..lastReleasedSha = head.sha
+      ..lastBuildAt = DateTime.now().toUtc().toIso8601String()
+      ..lastReleaseFileIds = fileIds;
+    _store.save();
+    _logger.log('Release published: ${head.version}');
+
+    await _broadcast.send(message, fileIds);
+  }
+
+  /// Uploads the APKs once (to the first owner who can receive them), then re-sends them
+  /// by `file_id`. An owner who never pressed Start (403) is skipped.
+  Future<void> _publishDev(ReleaseHead head, BuildArtifacts artifacts) async {
+    final state = _store.state;
+    final bullets = await _collectNotes(state.lastDevSha, head.sha);
+    final message = buildDevBuildMessage(
+      version: head.version,
+      sha: head.sha,
+      apiBaseUrl: _config.apiBaseUrlOf(Stand.dev),
+      bullets: bullets,
+    );
+
+    List<String>? fileIds;
+    for (final ownerId in _config.ownerIds) {
+      try {
+        await _telegram.sendMessage(ownerId, message);
+        if (fileIds == null) {
+          fileIds = [
+            await _telegram.sendDocument(ownerId, artifacts.arm64),
+            await _telegram.sendDocument(ownerId, artifacts.arm32),
+          ];
+        } else {
+          for (final fileId in fileIds) {
+            await _telegram.sendDocumentById(ownerId, fileId);
+          }
+        }
+      } on TelegramException catch (error) {
+        if (error.code != forbiddenCode) rethrow;
+        _logger.log('Cannot send the dev build to $ownerId (they have not started the bot)');
+      }
+    }
+    if (fileIds == null) throw StateError('No owner could receive the dev build');
+
+    state
+      ..lastDevSha = head.sha
+      ..lastDevBuildAt = DateTime.now().toUtc().toIso8601String();
+    _store.save();
+    _logger.log('Dev build sent: ${head.version} (${head.sha})');
   }
 
   Future<List<String>> _collectNotes(String? previousSha, String newSha) async {
@@ -154,14 +255,14 @@ class ReleaseService {
     return bullets;
   }
 
-  Future<void> _reportFailure(AppVersion version, Object error) async {
+  Future<void> _reportFailure(Stand stand, AppVersion version, Object error) async {
     final lines = error is BuildFailure ? error.tail : ['$error'];
 
     var text = lines.join('\n');
     if (text.length > _failureTextBudget) text = text.substring(text.length - _failureTextBudget);
 
     try {
-      await _notifier.toOwners('<b>Yiğiş xatosi: $version</b>\n<pre>${escapeHtml(text)}</pre>');
+      await _notifier.toOwners('❌ <b>Yiğiş xatosi: ${stand.label} $version</b>\n<pre>${escapeHtml(text)}</pre>');
     } on Object catch (sendError) {
       _logger.log('Cannot report build failure: $sendError');
     }

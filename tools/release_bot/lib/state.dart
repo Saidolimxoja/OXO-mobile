@@ -7,10 +7,14 @@ class BotState {
     this.lastReleasedSha,
     this.lastBuildAt,
     List<String>? lastReleaseFileIds,
+    this.lastDevSha,
+    this.lastDevBuildAt,
     List<int>? recipients,
+    List<int>? subscribers,
     Map<String, String>? prSeenMergedAt,
   })  : lastReleaseFileIds = lastReleaseFileIds ?? [],
         recipients = recipients ?? [],
+        subscribers = subscribers ?? [],
         prSeenMergedAt = prSeenMergedAt ?? {};
 
   String? lastReleasedVersion;
@@ -19,7 +23,16 @@ class BotState {
 
   /// Telegram `file_id`s of the last published APKs: anyone who asks the bot gets them.
   List<String> lastReleaseFileIds;
+
+  /// Last dev commit built for the owners (or the baseline set on the first start).
+  String? lastDevSha;
+  String? lastDevBuildAt;
+
+  /// PR-notice recipients, managed by the owners with `/add` and `/remove`.
   final List<int> recipients;
+
+  /// Everyone who pressed `/start`: each prod release is sent to them privately.
+  final List<int> subscribers;
   final Map<String, String> prSeenMergedAt;
 
   factory BotState.fromJson(Map<String, dynamic> json) => BotState(
@@ -27,7 +40,10 @@ class BotState {
         lastReleasedSha: json['lastReleasedSha'] as String?,
         lastBuildAt: json['lastBuildAt'] as String?,
         lastReleaseFileIds: (json['lastReleaseFileIds'] as List? ?? []).cast<String>().toList(),
+        lastDevSha: json['lastDevSha'] as String?,
+        lastDevBuildAt: json['lastDevBuildAt'] as String?,
         recipients: (json['recipients'] as List? ?? []).cast<int>().toList(),
+        subscribers: (json['subscribers'] as List? ?? []).cast<int>().toList(),
         prSeenMergedAt: (json['prSeenMergedAt'] as Map? ?? {}).cast<String, String>().map(MapEntry.new),
       );
 
@@ -36,7 +52,10 @@ class BotState {
         'lastReleasedSha': lastReleasedSha,
         'lastBuildAt': lastBuildAt,
         'lastReleaseFileIds': lastReleaseFileIds,
+        'lastDevSha': lastDevSha,
+        'lastDevBuildAt': lastDevBuildAt,
         'recipients': recipients,
+        'subscribers': subscribers,
         'prSeenMergedAt': prSeenMergedAt,
       };
 }

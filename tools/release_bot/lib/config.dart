@@ -1,5 +1,7 @@
 import 'package:path/path.dart' as p;
 
+import 'stand.dart';
+
 class ConfigException implements Exception {
   ConfigException(this.problems);
 
@@ -23,6 +25,8 @@ class Config {
     required this.prRepos,
     required this.prBaseBranch,
     required this.prodApiBaseUrl,
+    required this.devBranch,
+    required this.devApiBaseUrl,
     required this.pollInterval,
     required this.dataDir,
     required this.secretsDir,
@@ -35,6 +39,8 @@ class Config {
   static const defaultPrRepos = 'OXO-mobile,OXO-backend,OXO-Front';
   static const defaultPrBaseBranch = 'dev';
   static const defaultProdApiBaseUrl = 'https://oxo-api.saidolimxoja.uz';
+  static const defaultDevBranch = 'dev';
+  static const defaultDevApiBaseUrl = 'https://oxo-dev-api.saidolimxoja.uz';
   static const defaultPollIntervalSeconds = 300;
   static const defaultDataDir = '/data';
   static const defaultSecretsDir = '/secrets';
@@ -53,6 +59,8 @@ class Config {
   final List<String> prRepos;
   final String prBaseBranch;
   final String prodApiBaseUrl;
+  final String devBranch;
+  final String devApiBaseUrl;
   final Duration pollInterval;
   final String dataDir;
   final String secretsDir;
@@ -109,6 +117,8 @@ class Config {
           .toList(),
       prBaseBranch: optional('PR_BASE_BRANCH', defaultPrBaseBranch),
       prodApiBaseUrl: optional('PROD_API_BASE_URL', defaultProdApiBaseUrl),
+      devBranch: optional('DEV_BRANCH', defaultDevBranch),
+      devApiBaseUrl: optional('DEV_API_BASE_URL', defaultDevApiBaseUrl),
       pollInterval: Duration(seconds: pollSeconds ?? defaultPollIntervalSeconds),
       dataDir: optional('DATA_DIR', defaultDataDir),
       secretsDir: optional('SECRETS_DIR', defaultSecretsDir),
@@ -118,6 +128,16 @@ class Config {
     if (problems.isNotEmpty) throw ConfigException(problems);
     return config;
   }
+
+  String branchOf(Stand stand) => switch (stand) {
+        Stand.prod => releaseBranch,
+        Stand.dev => devBranch,
+      };
+
+  String apiBaseUrlOf(Stand stand) => switch (stand) {
+        Stand.prod => prodApiBaseUrl,
+        Stand.dev => devApiBaseUrl,
+      };
 
   String get stateFile => p.join(dataDir, 'state.json');
   String get repoDir => p.join(dataDir, 'repo');

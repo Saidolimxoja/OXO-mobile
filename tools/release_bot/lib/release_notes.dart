@@ -1,3 +1,4 @@
+import 'git_repo.dart';
 import 'html.dart';
 import 'version.dart';
 
@@ -53,32 +54,105 @@ List<String> bulletsForPr({required String title, required String? body}) {
   return bullets.isEmpty ? [title] : bullets;
 }
 
+const _abiHint = [
+  '📱 <b>arm64</b> — deyarli barça telefonlar uçun',
+  '📱 <b>arm32</b> — faqat eski telefonlar uçun',
+];
+
+const noReleaseReply = '⏳ Hozirça reliz yöq. Çiqqanda uni şu yerga özim yuboraman.';
+
+/// Reply to `/start` (and the owners' `/apk`); the APKs follow as files.
+String buildLatestReleaseReply(String version) => [
+      '👋 <b>Assalomu alaykum!</b>',
+      'Bu — «Hudud nazorati» ilovasining boti.',
+      '',
+      '📦 Sönggi versiya: <b>${escapeHtml(version)}</b>',
+      '⬇️ Pastdagi faylni yuklab olib örnating — aks holda yangi funksiyalar işlamaydi.',
+      '',
+      ..._abiHint,
+      '',
+      '🔔 Yangi versiya çiqqanda uni şu yerga özim yuboraman.',
+    ].join('\n');
+
+/// Prod release for the APK group and the subscribers.
 String buildReleaseMessage({
   required AppVersion? previous,
   required AppVersion current,
   required List<String> bullets,
   int limit = telegramMessageLimit,
-}) {
-  // A build-number-only bump would read "1.2.3 → 1.2.3", so show the full versions then.
-  final useFull = previous != null && previous.name == current.name;
-  final from = previous ?? current;
-  final versionLine = useFull
-      ? '$from → $current'
-      : '${from.name} → ${current.name}';
+}) =>
+    _fitBullets(
+      header: [
+        '🚀 <b>Hudud nazorati — yangi versiya!</b>',
+        '',
+        '📦 Versiya: ${_versionChange(previous, current)}',
+      ],
+      bulletsTitle: '✨ <b>Nima yangi:</b>',
+      bullets: bullets,
+      footer: [
+        '📥 <b>Qanday örnatiladi:</b>',
+        '1️⃣ Pastdagi faylni yuklab oling (odatda <b>arm64</b>)',
+        '2️⃣ Faylni oçing va «Örnatiş»ni bosing',
+        '3️⃣ Telefon ruxsat sörasa — ruxsat bering',
+        '',
+        ..._abiHint,
+        '',
+        '⚠️ Yangilamasangiz, yangi funksiyalar işlamaydi.',
+      ],
+      limit: limit,
+    );
 
+/// `1.2.3 → 1.2.4`. A build-number-only bump would read "1.2.3 → 1.2.3", so the full
+/// versions are shown then; a rebuild of the same version shows just that version.
+String _versionChange(AppVersion? previous, AppVersion current) {
+  if (previous == null || previous == current) return '<b>$current</b>';
+
+  return previous.name == current.name
+      ? '$previous → <b>$current</b>'
+      : '${previous.name} → <b>${current.name}</b>';
+}
+
+/// The dev build for the owners: which commit, which server, what was merged.
+String buildDevBuildMessage({
+  required AppVersion version,
+  required String sha,
+  required String apiBaseUrl,
+  required List<String> bullets,
+  int limit = telegramMessageLimit,
+}) =>
+    _fitBullets(
+      header: [
+        '🧪 <b>Hudud nazorati — test versiya</b>',
+        '',
+        '📦 Versiya: <b>$version</b> · <code>${shortSha(sha)}</code>',
+        '🌐 Server: <code>${escapeHtml(apiBaseUrl)}</code>',
+      ],
+      bulletsTitle: '🆕 <b>Nima qöşildi:</b>',
+      bullets: bullets,
+      footer: _abiHint,
+      limit: limit,
+    );
+
+/// [header], the titled bullets and [footer]; drops trailing bullets (then cuts the last
+/// one) until the message fits Telegram's [limit].
+String _fitBullets({
+  required List<String> header,
+  required String bulletsTitle,
+  required List<String> bullets,
+  required List<String> footer,
+  required int limit,
+}) {
   final items = bullets.isEmpty ? [minorFixesNote] : bullets;
 
   String compose(List<String> shown, {required bool truncated}) {
     final lines = [
-      '<b>Hudud nazorati — yangi versiya</b>',
-      versionLine,
+      ...header,
       '',
-      '<b>Nima özgardi:</b>',
-      ...shown.map((e) => '- ${escapeHtml(e)}'),
+      bulletsTitle,
+      ...shown.map((e) => '• ${escapeHtml(e)}'),
       if (truncated) truncationMarker,
       '',
-      'arm64 — deyarli barça telefonlar uçun',
-      'arm32 — eski 32-bitli telefonlar uçun',
+      ...footer,
     ];
     return lines.join('\n');
   }

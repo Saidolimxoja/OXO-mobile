@@ -11,6 +11,7 @@ import 'pr_notice_service.dart';
 import 'redactor.dart';
 import 'release_service.dart';
 import 'state.dart';
+import 'subscriber_broadcast.dart';
 import 'telegram.dart';
 
 const _telegramRetryDelay = Duration(seconds: 5);
@@ -54,6 +55,7 @@ class ReleaseBot {
       builder: builder,
       telegram: telegram,
       notifier: notifier,
+      broadcast: SubscriberBroadcast(store: store, telegram: telegram, logger: logger),
       logger: logger,
     );
 

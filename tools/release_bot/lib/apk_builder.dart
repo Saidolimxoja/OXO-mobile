@@ -9,6 +9,7 @@ import 'key_properties.dart';
 import 'logger.dart';
 import 'redactor.dart';
 import 'shell.dart';
+import 'stand.dart';
 import 'version.dart';
 
 const _failureTailLines = 40;
@@ -16,7 +17,6 @@ const _targetPlatforms = 'android-arm,android-arm64';
 const _apkOutputDir = 'build/app/outputs/flutter-apk';
 const _mappingFile = 'build/app/outputs/mapping/release/mapping.txt';
 const _keyPropertiesTarget = 'android/key.properties';
-const _stand = 'prod';
 const _arm64Source = 'app-arm64-v8a-release.apk';
 const _arm32Source = 'app-armeabi-v7a-release.apk';
 
@@ -67,7 +67,7 @@ class ApkBuilder {
     );
   }
 
-  Future<BuildArtifacts> build({required String sha, required AppVersion version}) async {
+  Future<BuildArtifacts> build({required String sha, required AppVersion version, required Stand stand}) async {
     Directory(_config.logsDir).createSync(recursive: true);
     final stamp = DateTime.now().toUtc().toIso8601String().replaceAll(RegExp(r'[:.]'), '-');
     final logPath = p.join(_config.logsDir, '$stamp.log');
@@ -100,13 +100,15 @@ class ApkBuilder {
       if (code != 0) throw CommandFailure('$executable ${args.take(2).join(' ')}', code);
     }
 
-    final symbolsDir = Directory(p.join(_config.symbolsRoot, '$version', _stand));
+    final symbolsDir = _symbolsDir(stand, version);
+    final releaseDir = _releaseDir(stand, version);
     try {
       await run('git', ['checkout', '--force', sha]);
       await run('git', ['clean', '-fdx']);
       _writeKeyProperties();
 
-      symbolsDir.createSync(recursive: true);
+      _prepareOutputDir(symbolsDir, stand);
+      _prepareOutputDir(releaseDir, stand);
       await run('flutter', ['pub', 'get']);
       await run('flutter', [
         'build',
@@ -117,10 +119,14 @@ class ApkBuilder {
         _targetPlatforms,
         '--obfuscate',
         '--split-debug-info=${symbolsDir.path}',
-        '--dart-define=API_BASE_URL=${_config.prodApiBaseUrl}',
+        '--dart-define=API_BASE_URL=${_config.apiBaseUrlOf(stand)}',
       ]);
 
-      final artifacts = _collectOutputs(version, symbolsDir);
+      final artifacts = _collectOutputs(
+        releaseDir: releaseDir,
+        symbolsDir: symbolsDir,
+        fileStem: _fileStem(stand, version, sha),
+      );
       onLine('Build finished: ${artifacts.arm64.path}');
       return artifacts;
     } on Object catch (error) {
@@ -142,13 +148,37 @@ class ApkBuilder {
         .writeAsStringSync(rewriteKeyProperties(original, secretsDir: _config.secretsDir));
   }
 
-  BuildArtifacts _collectOutputs(AppVersion version, Directory symbolsDir) {
-    final outDir = Directory(p.join(_config.releasesDir, '$version'))..createSync(recursive: true);
+  /// Prod outputs are kept per version (symbols decode crash reports of that release).
+  /// Dev is rebuilt on every merge, so only its latest build is kept.
+  Directory _symbolsDir(Stand stand, AppVersion version) => Directory(switch (stand) {
+        Stand.prod => p.join(_config.symbolsRoot, '$version', stand.name),
+        Stand.dev => p.join(_config.symbolsRoot, stand.name),
+      });
 
-    File copy(String source, String suffix) {
-      final target = 'HududNazorati-${_stand.toUpperCase()}-v${version.name}-$suffix.apk';
-      return File(p.join(_config.repoDir, _apkOutputDir, source)).copySync(p.join(outDir.path, target));
-    }
+  Directory _releaseDir(Stand stand, AppVersion version) => Directory(switch (stand) {
+        Stand.prod => p.join(_config.releasesDir, '$version'),
+        Stand.dev => p.join(_config.releasesDir, stand.name),
+      });
+
+  void _prepareOutputDir(Directory dir, Stand stand) {
+    if (stand == Stand.dev && dir.existsSync()) dir.deleteSync(recursive: true);
+    dir.createSync(recursive: true);
+  }
+
+  /// `HududNazorati-PROD-v1.2.3`, or `HududNazorati-DEV-v1.2.3-abc1234`: dev builds of one
+  /// version differ only by commit.
+  String _fileStem(Stand stand, AppVersion version, String sha) {
+    final stem = 'HududNazorati-${stand.label}-v${version.name}';
+    return stand == Stand.dev ? '$stem-${shortSha(sha)}' : stem;
+  }
+
+  BuildArtifacts _collectOutputs({
+    required Directory releaseDir,
+    required Directory symbolsDir,
+    required String fileStem,
+  }) {
+    File copy(String source, String suffix) =>
+        File(p.join(_config.repoDir, _apkOutputDir, source)).copySync(p.join(releaseDir.path, '$fileStem-$suffix.apk'));
 
     final arm64 = copy(_arm64Source, 'arm64');
     final arm32 = copy(_arm32Source, 'arm32');
