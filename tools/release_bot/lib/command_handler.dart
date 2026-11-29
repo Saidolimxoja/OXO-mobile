@@ -8,7 +8,8 @@ const _shortShaLength = 7;
 const _noValue = '—';
 const _apkRequestCooldown = Duration(minutes: 1);
 
-/// Telegram commands. Only owners may use them, except `/start` which tells anyone their id.
+/// Telegram commands. Only owners may use them, except `/start`, which sends anyone the
+/// latest release in a private chat. Commands from anyone else are ignored silently.
 class CommandHandler {
   CommandHandler({
     required Config config,
@@ -34,18 +35,20 @@ class CommandHandler {
     final command = parts.first.split('@').first.toLowerCase();
     final argument = parts.length > 1 ? parts[1] : null;
 
-    // Open to anyone, but only in a private chat with the bot
-    if (command == '/start' || command == '/apk') {
-      if (!update.isPrivateChat || update.fromId == null) return;
+    if (update.fromId == null) return;
 
-      if (command == '/start') {
-        await _reply(update, 'Sizning ID: ${update.fromId}. Uni administratorga yuboring.');
-      }
-      await _sendLatestRelease(update);
+    // Open to anyone, but only in a private chat with the bot
+    if (command == '/start') {
+      if (update.isPrivateChat) await _sendLatestRelease(update);
       return;
     }
 
-    if (update.fromId == null || !_config.ownerIds.contains(update.fromId)) return;
+    if (!_config.ownerIds.contains(update.fromId)) return;
+
+    if (command == '/apk') {
+      await _sendLatestRelease(update);
+      return;
+    }
 
     final reply = switch (command) {
       '/build' => await _release.forceBuild(),
@@ -76,7 +79,8 @@ class CommandHandler {
 
     await _reply(
       update,
-      'Sönggi versiya:${escapeHtml(state.lastReleasedVersion ?? _noValue)}\n'
+      'Sönggi versiya: ${escapeHtml(state.lastReleasedVersion ?? _noValue)}\n'
+      'Uni yuklab olib örnating, aks holda yangi funksiyalar bölmaydi.\n'
       'arm64 — deyarli barça telefonlar uçun, arm32 — eski 32-bitli telefonlar uçun.',
     );
     for (final fileId in state.lastReleaseFileIds) {
