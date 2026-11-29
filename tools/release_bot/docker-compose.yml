@@ -8,6 +8,7 @@ services:
     cpus: 6
     environment:
       TELEGRAM_BOT_TOKEN:
+      PR_BOT_TOKEN:
       APK_CHAT_ID:
       OWNER_IDS:
       GITHUB_TOKEN:

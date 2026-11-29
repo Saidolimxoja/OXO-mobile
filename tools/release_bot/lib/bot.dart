@@ -32,6 +32,7 @@ class ReleaseBot {
   factory ReleaseBot.create(Config config) {
     final redactor = Redactor()
       ..add(config.telegramBotToken)
+      ..add(config.prBotToken)
       ..add(config.githubToken);
     final logger = Logger(redactor);
 
@@ -40,6 +41,10 @@ class ReleaseBot {
     final store = StateStore.load(config.stateFile, initialRecipients: config.ownerIds);
     final notifier = Notifier(telegram, logger, ownerIds: config.ownerIds);
     final builder = ApkBuilder(config, redactor);
+
+    // PR notices come from a separate bot (the Dokploy one): it only sends, never polls,
+    // so sharing its token with Dokploy is safe
+    final prNotifier = Notifier(TelegramClient(config.prBotToken), logger, ownerIds: config.ownerIds);
 
     final release = ReleaseService(
       config: config,
@@ -63,7 +68,7 @@ class ReleaseBot {
         config: config,
         store: store,
         github: github,
-        notifier: notifier,
+        notifier: prNotifier,
         logger: logger,
       ),
       commands: CommandHandler(config: config, store: store, release: release, telegram: telegram),

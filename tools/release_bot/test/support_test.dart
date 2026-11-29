@@ -55,9 +55,16 @@ void main() {
     test('applies defaults', () {
       final config = Config.fromEnv(minimal);
       expect(config.ownerIds, [1, 2]);
+      expect(config.prBotToken, 't');
       expect(config.prRepos, ['OXO-mobile', 'OXO-backend', 'OXO-Front']);
       expect(config.pollInterval, const Duration(seconds: 300));
       expect(config.gradleJvmArgs, Config.defaultGradleJvmArgs);
+    });
+
+    test('uses a separate bot for PR notices when PR_BOT_TOKEN is set', () {
+      final config = Config.fromEnv({...minimal, 'PR_BOT_TOKEN': 'pr'});
+      expect(config.prBotToken, 'pr');
+      expect(config.telegramBotToken, 't');
     });
 
     test('lists every missing variable', () {
