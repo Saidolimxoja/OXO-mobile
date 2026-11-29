@@ -69,13 +69,19 @@ void main() {
 
     test('formats the message with escaped bullets', () {
       final message = buildReleaseMessage(previous: previous, current: current, bullets: ['A & B']);
-      expect(message, contains('1.2.3 → 1.2.4'));
-      expect(message, contains('- A &amp; B'));
-      expect(message, contains('arm64 — deyarli barça telefonlar uçun'));
+      expect(message, contains('1.2.3 → <b>1.2.4</b>'));
+      expect(message, contains('• A &amp; B'));
+      expect(message, contains('<b>arm64</b> — deyarli barça telefonlar uçun'));
     });
 
     test('uses the minor-fixes note when there are no bullets', () {
-      expect(buildReleaseMessage(previous: previous, current: current, bullets: []), contains('- $minorFixesNote'));
+      expect(buildReleaseMessage(previous: previous, current: current, bullets: []), contains('• $minorFixesNote'));
+    });
+
+    test('shows a rebuild of the same version once, not as "x → x"', () {
+      final message = buildReleaseMessage(previous: current, current: current, bullets: []);
+      expect(message, contains('Versiya: <b>1.2.4+7</b>'));
+      expect(message, isNot(contains('→')));
     });
 
     test('truncates the bullet list to the limit with an ellipsis', () {
@@ -83,7 +89,7 @@ void main() {
       final message = buildReleaseMessage(previous: previous, current: current, bullets: bullets);
       expect(message.length, lessThanOrEqualTo(telegramMessageLimit));
       expect(message, contains('\n$truncationMarker\n'));
-      expect(message, contains('- Bullet number 0 '));
+      expect(message, contains('• Bullet number 0 '));
     });
 
     test('cuts a single oversized bullet', () {
@@ -102,8 +108,39 @@ void main() {
         current: current,
         bullets: ['A'],
       );
-      expect(message, contains('1.2.4+6 → 1.2.4+7'));
+      expect(message, contains('1.2.4+6 → <b>1.2.4+7</b>'));
     });
+  });
+
+  group('buildDevBuildMessage', () {
+    test('names the commit and the test server and lists the merged changes', () {
+      final message = buildDevBuildMessage(
+        version: const AppVersion(1, 2, 3, 6),
+        sha: 'abcdef1234567890',
+        apiBaseUrl: 'https://dev.example.uz',
+        bullets: ['Yangi <ekran>'],
+      );
+      expect(message, contains('test versiya'));
+      expect(message, contains('<b>1.2.3+6</b> · <code>abcdef1</code>'));
+      expect(message, contains('<code>https://dev.example.uz</code>'));
+      expect(message, contains('• Yangi &lt;ekran&gt;'));
+    });
+
+    test('fits the Telegram limit', () {
+      final message = buildDevBuildMessage(
+        version: const AppVersion(1, 2, 3, 6),
+        sha: 'abcdef1',
+        apiBaseUrl: 'https://dev.example.uz',
+        bullets: List.generate(500, (i) => 'Bullet number $i with some text'),
+      );
+      expect(message.length, lessThanOrEqualTo(telegramMessageLimit));
+    });
+  });
+
+  test('buildLatestReleaseReply shows the escaped version and no Telegram id', () {
+    final reply = buildLatestReleaseReply('1.2.3+6<');
+    expect(reply, contains('<b>1.2.3+6&lt;</b>'));
+    expect(reply, isNot(contains('ID')));
   });
 
   test('buildPrNotice escapes the title and lists bullets', () {

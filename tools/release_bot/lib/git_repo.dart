@@ -8,6 +8,9 @@ import 'shell.dart';
 import 'version.dart';
 
 const gitNoPromptEnv = {'GIT_TERMINAL_PROMPT': '0'};
+const _shortShaLength = 7;
+
+String shortSha(String sha) => sha.length <= _shortShaLength ? sha : sha.substring(0, _shortShaLength);
 
 class ReleaseHead {
   const ReleaseHead({required this.sha, required this.version});
@@ -43,9 +46,15 @@ class GitRepo {
     await _git(['fetch', '--prune', 'origin']);
   }
 
-  /// Sha and app version at the tip of `origin/<RELEASE_BRANCH>`.
-  Future<ReleaseHead> readHead() async {
-    final ref = 'origin/${_config.releaseBranch}';
+  /// Paths changed between two fetched commits.
+  Future<List<String>> changedPaths(String from, String to) async {
+    final output = await _git(['diff', '--name-only', from, to]);
+    return output.split('\n').map((line) => line.trim()).where((line) => line.isNotEmpty).toList();
+  }
+
+  /// Sha and app version at the tip of `origin/<branch>`.
+  Future<ReleaseHead> readHead(String branch) async {
+    final ref = 'origin/$branch';
     final sha = (await _git(['rev-parse', ref])).trim();
     final pubspec = await _git(['show', '$ref:pubspec.yaml']);
 
