@@ -1,0 +1,5 @@
+# Used by BuildKit for tools/release_bot/Dockerfile: send only the bot sources.
+*
+!tools/release_bot
+tools/release_bot/.dart_tool
+tools/release_bot/build

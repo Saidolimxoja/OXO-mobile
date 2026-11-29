@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../api/mobile_api.dart';
@@ -25,6 +26,7 @@ class _JobFormScreenState extends State<JobFormScreen> {
   static const _defaultDuration = Duration(minutes: 30);
   static const _photoMaxWidth = 1600.0;
   static const _photoQuality = 75;
+  static const _pickerAlreadyActive = 'already_active';
 
   final _org = TextEditingController();
   final _description = TextEditingController();
@@ -46,6 +48,7 @@ class _JobFormScreenState extends State<JobFormScreen> {
   bool _locating = false;
   bool _sending = false;
   bool _submitted = false;
+  bool _picking = false;
 
   @override
   void initState() {
@@ -103,13 +106,23 @@ class _JobFormScreenState extends State<JobFormScreen> {
       };
 
   Future<void> _addPhoto(ImageSource source) async {
-    if (_photos.length >= AppConfig.maxJobPhotos) return;
-    final picked = await _picker.pickImage(
-      source: source,
-      maxWidth: _photoMaxWidth,
-      imageQuality: _photoQuality,
-    );
-    if (picked != null && mounted) setState(() => _photos.add(File(picked.path)));
+    // Повторное нажатие, пока камера или галерея ещё открыты, роняло приложение
+    // с PlatformException(already_active)
+    if (_picking || _photos.length >= AppConfig.maxJobPhotos) return;
+    _picking = true;
+
+    try {
+      final picked = await _picker.pickImage(
+        source: source,
+        maxWidth: _photoMaxWidth,
+        imageQuality: _photoQuality,
+      );
+      if (picked != null && mounted) setState(() => _photos.add(File(picked.path)));
+    } on PlatformException catch (e) {
+      if (e.code != _pickerAlreadyActive) rethrow;
+    } finally {
+      _picking = false;
+    }
   }
 
   Future<void> _pickTime(bool start) async {

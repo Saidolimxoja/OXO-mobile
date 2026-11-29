@@ -1,0 +1,27 @@
+services:
+  release-bot:
+    build:
+      context: ../..
+      dockerfile: tools/release_bot/Dockerfile
+    restart: unless-stopped
+    mem_limit: 6g
+    cpus: 6
+    environment:
+      TELEGRAM_BOT_TOKEN:
+      PR_BOT_TOKEN:
+      APK_CHAT_ID:
+      OWNER_IDS:
+      GITHUB_TOKEN:
+      GITHUB_OWNER:
+      MOBILE_REPO:
+      RELEASE_BRANCH:
+      PR_REPOS:
+      PR_BASE_BRANCH:
+      PROD_API_BASE_URL:
+      DEV_BRANCH:
+      DEV_API_BASE_URL:
+      POLL_INTERVAL_SECONDS:
+      GRADLE_JVM_ARGS:
+    volumes:
+      - /home/server/oxo-release-bot/data:/data
+      - /home/server/oxo-release-bot/secrets:/secrets:ro
