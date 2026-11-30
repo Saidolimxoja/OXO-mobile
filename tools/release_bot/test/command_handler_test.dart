@@ -135,4 +135,45 @@ void main() {
       expect(status, contains('Obunaçilar (/start): 2'));
     });
   });
+
+  group('PR bot (recipient commands only)', () {
+    late CommandHandler prHandler;
+    const groupId = -1003270036299;
+
+    setUp(() {
+      prHandler = CommandHandler(
+        config: testConfig(dir.path),
+        store: store,
+        release: release,
+        telegram: telegram,
+        onlyCommands: CommandHandler.recipientCommands,
+      );
+    });
+
+    test('owner manages the recipient list, a group id included', () async {
+      await prHandler.handle(_message('/add $groupId', fromId: ownerId));
+      await prHandler.handle(_message('/list', fromId: ownerId));
+
+      expect(store.state.recipients, [ownerId, groupId]);
+      expect(telegram.textsTo(ownerId).last, contains('$groupId'));
+    });
+
+    test('ignores builds, releases and /start', () async {
+      await prHandler.handle(_message('/build', fromId: ownerId));
+      await prHandler.handle(_message('/apk', fromId: ownerId));
+      await prHandler.handle(_message('/start', fromId: _strangerId));
+
+      expect(release.builds, isEmpty);
+      expect(telegram.messages, isEmpty);
+      expect(telegram.documents, isEmpty);
+      expect(store.state.subscribers, isEmpty);
+    });
+
+    test('ignores recipient commands from a non-owner', () async {
+      await prHandler.handle(_message('/add $_strangerId', fromId: _strangerId));
+
+      expect(store.state.recipients, [ownerId]);
+      expect(telegram.messages, isEmpty);
+    });
+  });
 }

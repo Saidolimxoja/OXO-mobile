@@ -28,6 +28,7 @@ class ReleaseBot {
     required this.release,
     required this.prNotices,
     required this.commands,
+    required this.prBot,
   });
 
   factory ReleaseBot.create(Config config) {
@@ -43,9 +44,11 @@ class ReleaseBot {
     final notifier = Notifier(telegram, logger, ownerIds: config.ownerIds);
     final builder = ApkBuilder(config, redactor, logger);
 
-    // PR notices come from a separate bot (the Dokploy one): it only sends, never polls,
-    // so sharing its token with Dokploy is safe
-    final prNotifier = Notifier(TelegramClient(config.prBotToken), logger, ownerIds: config.ownerIds);
+    // PR notices come from a separate bot (the Dokploy one). Dokploy only sends with its
+    // token and never reads updates, so this service may read them: the owners manage the
+    // PR recipient list right in the bot the notices come from
+    final prTelegram = TelegramClient(config.prBotToken);
+    final prNotifier = Notifier(prTelegram, logger, ownerIds: config.ownerIds);
 
     final release = ReleaseService(
       config: config,
@@ -74,6 +77,18 @@ class ReleaseBot {
         logger: logger,
       ),
       commands: CommandHandler(config: config, store: store, release: release, telegram: telegram),
+      prBot: config.prBotToken == config.telegramBotToken
+          ? null
+          : (
+              telegram: prTelegram,
+              commands: CommandHandler(
+                config: config,
+                store: store,
+                release: release,
+                telegram: prTelegram,
+                onlyCommands: CommandHandler.recipientCommands,
+              ),
+            ),
     );
   }
 
@@ -86,37 +101,42 @@ class ReleaseBot {
   final PrNoticeService prNotices;
   final CommandHandler commands;
 
+  /// The PR bot's own commands; null when PR notices go through the main bot.
+  final ({TelegramClient telegram, CommandHandler commands})? prBot;
+
   Future<void> run() async {
     builder.prepareEnvironment();
     logger.log('Release bot started');
 
+    final pr = prBot;
     await Future.wait([
-      _telegramLoop(),
+      _telegramLoop('APK bot', telegram, commands),
+      if (pr != null) _telegramLoop('PR bot', pr.telegram, pr.commands),
       _pollLoop('release check', release.checkForRelease),
       _pollLoop('PR notices', prNotices.checkAll),
     ]);
   }
 
-  Future<void> _telegramLoop() async {
+  Future<void> _telegramLoop(String name, TelegramClient client, CommandHandler handler) async {
     var offset = 0;
     while (true) {
       try {
-        for (final update in await telegram.getUpdates(offset: offset)) {
+        for (final update in await client.getUpdates(offset: offset)) {
           offset = update.updateId + 1;
-          await _handle(update);
+          await _handle(name, handler, update);
         }
       } on Object catch (error) {
-        logger.log('Telegram polling failed: $error');
+        logger.log('$name polling failed: $error');
         await Future<void>.delayed(_telegramRetryDelay);
       }
     }
   }
 
-  Future<void> _handle(TelegramUpdate update) async {
+  Future<void> _handle(String name, CommandHandler handler, TelegramUpdate update) async {
     try {
-      await commands.handle(update);
+      await handler.handle(update);
     } on Object catch (error) {
-      logger.log('Command failed: $error');
+      logger.log('$name command failed: $error');
     }
   }
 

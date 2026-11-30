@@ -15,20 +15,28 @@ const _buildUsage = 'Işlatiş: /build — prod (main), /build dev — test vers
 /// to prod releases and sends the latest one, in a private chat. Commands from anyone
 /// else are ignored silently.
 class CommandHandler {
+  /// [onlyCommands] limits the handler to these commands (the PR bot manages only its
+  /// recipient list); null — every command.
   CommandHandler({
     required Config config,
     required StateStore store,
     required ReleaseService release,
     required TelegramClient telegram,
+    Set<String>? onlyCommands,
   })  : _config = config,
         _store = store,
         _release = release,
-        _telegram = telegram;
+        _telegram = telegram,
+        _onlyCommands = onlyCommands;
+
+  /// Commands the PR bot answers: its recipient list only.
+  static const recipientCommands = {'/add', '/remove', '/list'};
 
   final Config _config;
   final StateStore _store;
   final ReleaseService _release;
   final TelegramClient _telegram;
+  final Set<String>? _onlyCommands;
   final Map<int, DateTime> _lastApkRequest = {};
 
   Future<void> handle(TelegramUpdate update) async {
@@ -40,6 +48,7 @@ class CommandHandler {
     final argument = parts.length > 1 ? parts[1] : null;
 
     if (update.fromId == null) return;
+    if (_onlyCommands != null && !_onlyCommands.contains(command)) return;
 
     // Open to anyone, but only in a private chat with the bot
     if (command == '/start') {
