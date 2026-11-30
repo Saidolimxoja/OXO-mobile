@@ -10,8 +10,9 @@ class AppConfig {
   /// Ташкент: UTC+5 круглый год.
   static const tashkentOffset = Duration(hours: 5);
 
-  /// Точки трека уходят на сервер не реже этого.
-  static const trackSendEvery = Duration(minutes: 5);
+  /// Точки трека уходят на сервер не реже этого: кадр видит свежее место
+  /// сотрудника с задержкой не больше 2,5 минут.
+  static const trackSendEvery = Duration(seconds: 150);
 
   /// Сигнал «на связи» — раз в минуту, даже без GPS.
   static const pingEvery = Duration(minutes: 1);
