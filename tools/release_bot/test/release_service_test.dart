@@ -39,8 +39,25 @@ class _FakeGit implements GitRepo {
 }
 
 class _FakeGithub implements GithubClient {
+  /// PR number → (Özbekça note, changed files).
+  final pulls = <int, (String, List<String>)>{};
+
   @override
-  Future<List<String>> compareCommitMessages(String repo, String base, String head) async => [];
+  Future<List<String>> compareCommitMessages(String repo, String base, String head) async =>
+      [for (final number in pulls.keys) 'Merge pull request #$number from o/branch-$number'];
+
+  @override
+  Future<PullRequest> getPull(String repo, int number) async => PullRequest(
+        number: number,
+        title: 'title $number',
+        body: '**Özbekça**\n- ${pulls[number]!.$1}',
+        headRef: 'branch-$number',
+        htmlUrl: 'https://github.com/o/r/pull/$number',
+        mergedAt: null,
+      );
+
+  @override
+  Future<List<String>> pullFiles(String repo, int number) async => pulls[number]!.$2;
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -70,6 +87,7 @@ void main() {
   late FakeTelegram telegram;
   late _FakeGit git;
   late _FakeBuilder builder;
+  late _FakeGithub github;
 
   ReleaseService service({Set<Object> blocked = const {}}) {
     final config = testConfig(dir.path, ownerIds: [ownerId, _secondOwnerId]);
@@ -80,7 +98,7 @@ void main() {
       config: config,
       store: store,
       git: git,
-      github: _FakeGithub(),
+      github: github,
       builder: builder,
       telegram: telegram,
       notifier: Notifier(telegram, logger, ownerIds: config.ownerIds),
@@ -105,6 +123,7 @@ void main() {
       ..subscribers.add(_subscriberId);
     git = _FakeGit();
     builder = _FakeBuilder(dir);
+    github = _FakeGithub();
   });
 
   tearDown(() => dir.deleteSync(recursive: true));
@@ -142,6 +161,25 @@ void main() {
     expect(telegram.documentsTo(_subscriberId), ['uploaded-1', 'uploaded-2']);
     expect(store.state.lastReleasedVersion, '$_bumped');
     expect(store.state.lastReleaseFileIds, ['uploaded-1', 'uploaded-2']);
+  });
+
+  test('prod notes list only PRs that change the Android app; dev notes list every PR', () async {
+    github.pulls
+      ..[8] = ('rasm tuzatildi', ['lib/screens/job_form_screen.dart'])
+      ..[15] = ('bot yangilandi', ['tools/release_bot/lib/bot.dart'])
+      ..[16] = ('versiya 1.2.4', ['pubspec.yaml']);
+    heads(mainVersion: _bumped, mainSha: 'main-2', devSha: 'dev-2');
+    final release = service();
+
+    await release.checkForRelease();
+    final prodNotes = telegram.textsTo(apkChatId).single;
+    expect(prodNotes, contains('rasm tuzatildi'));
+    expect(prodNotes, isNot(contains('bot yangilandi')));
+    expect(prodNotes, isNot(contains('versiya 1.2.4')));
+
+    await release.checkForRelease();
+    final devNotes = telegram.textsTo(ownerId).last;
+    expect(devNotes, contains('bot yangilandi'));
   });
 
   test('a new dev commit goes to the owners only, uploaded once', () async {

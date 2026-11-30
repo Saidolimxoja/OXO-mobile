@@ -48,6 +48,16 @@ List<String> extractUzbekBullets(String? body) {
   return bullets;
 }
 
+/// Folders of the Android app: a PR changing anything here is visible to employees.
+/// `pubspec.yaml` is left out on purpose: alone it means a version bump or a dependency
+/// update, whose PR only repeats the notes of the real change.
+const androidAppPaths = ['lib/', 'android/', 'assets/'];
+
+/// Whether a PR with these changed files belongs in the employees' release notes: the bot,
+/// CI, iOS-only and version-bump PRs do not.
+bool changesAndroidApp(Iterable<String> files) =>
+    files.any((file) => androidAppPaths.any(file.startsWith));
+
 /// Bullets for one PR: its Özbekça section, or the PR title as a fallback.
 List<String> bulletsForPr({required String title, required String? body}) {
   final bullets = extractUzbekBullets(body);

@@ -87,6 +87,21 @@ class GithubClient {
   Future<PullRequest> getPull(String repo, int number) async =>
       PullRequest.fromJson(await _get('/repos/$owner/$repo/pulls/$number') as Map<String, dynamic>);
 
+  /// Paths of the files a PR changes, all pages.
+  Future<List<String>> pullFiles(String repo, int number) async {
+    final paths = <String>[];
+    for (var page = 1;; page++) {
+      final json = await _get('/repos/$owner/$repo/pulls/$number/files', {
+        'per_page': '$_pageSize',
+        'page': '$page',
+      }) as List;
+
+      final files = json.cast<Map<String, dynamic>>();
+      paths.addAll(files.map((f) => f['filename'] as String));
+      if (files.length < _pageSize) return paths;
+    }
+  }
+
   /// Recently updated closed PRs into [base]; callers filter by `mergedAt`.
   Future<List<PullRequest>> recentClosedPulls(String repo, String base) async {
     final json = await _get('/repos/$owner/$repo/pulls', {
