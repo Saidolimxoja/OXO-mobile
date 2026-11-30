@@ -176,7 +176,7 @@ class ReleaseService {
   Future<void> _publishProd(ReleaseHead head, BuildArtifacts artifacts) async {
     final state = _store.state;
     final previous = state.lastReleasedVersion == null ? null : AppVersion.parse(state.lastReleasedVersion!);
-    final bullets = await _collectNotes(state.lastReleasedSha, head.sha);
+    final bullets = await _collectNotes(state.lastReleasedSha, head.sha, androidAppOnly: true);
     final message = buildReleaseMessage(previous: previous, current: head.version, bullets: bullets);
 
     await _telegram.sendMessage(_config.apkChatId, message);
@@ -201,7 +201,7 @@ class ReleaseService {
   /// by `file_id`. An owner who never pressed Start (403) is skipped.
   Future<void> _publishDev(ReleaseHead head, BuildArtifacts artifacts) async {
     final state = _store.state;
-    final bullets = await _collectNotes(state.lastDevSha, head.sha);
+    final bullets = await _collectNotes(state.lastDevSha, head.sha, androidAppOnly: false);
     final message = buildDevBuildMessage(
       version: head.version,
       sha: head.sha,
@@ -237,7 +237,14 @@ class ReleaseService {
     _logger.log('Dev build sent: ${head.version} (${head.sha})');
   }
 
-  Future<List<String>> _collectNotes(String? previousSha, String newSha) async {
+  /// Notes of the PRs merged in `previousSha...newSha`. With [androidAppOnly] (prod, sent
+  /// to employees) only PRs that change the Android app count; dev builds for the owners
+  /// list every PR.
+  Future<List<String>> _collectNotes(
+    String? previousSha,
+    String newSha, {
+    required bool androidAppOnly,
+  }) async {
     if (previousSha == null || previousSha == newSha) return const [];
 
     final bullets = <String>[];
@@ -247,6 +254,9 @@ class ReleaseService {
         final pr = await _github.getPull(_config.mobileRepo, number);
         // dev -> main release PRs only repeat what the feature PRs already say.
         if (pr.headRef == _config.prBaseBranch) continue;
+        if (androidAppOnly && !changesAndroidApp(await _github.pullFiles(_config.mobileRepo, number))) {
+          continue;
+        }
         bullets.addAll(bulletsForPr(title: pr.title, body: pr.body));
       }
     } on Object catch (error) {

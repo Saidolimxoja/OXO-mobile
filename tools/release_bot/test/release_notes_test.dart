@@ -26,6 +26,23 @@ void main() {
     });
   });
 
+  group('changesAndroidApp', () {
+    test('app code, Android project or assets — goes into the release notes', () {
+      expect(changesAndroidApp(['lib/screens/job_form_screen.dart']), isTrue);
+      expect(changesAndroidApp(['android/app/proguard-rules.pro']), isTrue);
+      expect(changesAndroidApp(['assets/icon/icon.png']), isTrue);
+      expect(changesAndroidApp(['tools/release_bot/lib/bot.dart', 'lib/config.dart']), isTrue);
+    });
+
+    test('bot, CI, iOS-only and version-bump PRs — left out', () {
+      expect(changesAndroidApp(['tools/release_bot/lib/bot.dart']), isFalse);
+      expect(changesAndroidApp(['.github/workflows/ci.yml']), isFalse);
+      expect(changesAndroidApp(['ios/Runner/Info.plist']), isFalse);
+      expect(changesAndroidApp(['pubspec.yaml']), isFalse);
+      expect(changesAndroidApp([]), isFalse);
+    });
+  });
+
   group('parsePrNumbers', () {
     test('reads merge and squash commits, deduplicated, in order', () {
       final numbers = parsePrNumbers([
