@@ -101,7 +101,8 @@ flutter run --dart-define=API_BASE_URL=https://<адрес API>
 
 Собирается только на macOS с Xcode (или в облаке на macOS-машине); на Windows — нельзя.
 Идентификатор приложения тот же, что на Android: `uz.oxo.mobile`; минимальная iOS — 15.5
-(требование ML Kit). Для установки на iPhone и TestFlight нужен платный Apple Developer Program.
+(требование ML Kit). Для TestFlight и установки сотрудникам нужен платный Apple Developer Program;
+на свой iPhone можно поставить и без него (см. ниже).
 
 ```
 flutter build ipa --dart-define=API_BASE_URL=https://<адрес API>
@@ -116,6 +117,15 @@ flutter build ipa --dart-define=API_BASE_URL=https://<адрес API>
 
 CI собирает iOS без подписи (`flutter build ios --no-codesign`) на каждом PR — проверка, что
 сборка не сломана. Работу камеры, автоснимка и трека это не проверяет: только живой iPhone.
+
+Без платного аккаунта и без Mac приложение можно поставить на свой iPhone:
+1. Скачать `.ipa` из артефактов запуска CI (Actions → запуск → Artifacts). Сборка на PR
+   подключается к dev-стенду; для прода — ручной запуск CI (Run workflow, стенд `prod`).
+2. Подписать его бесплатным Apple ID и поставить по кабелю, например, через Sideloadly на Windows.
+3. На iPhone включить «Режим разработчика» и доверить разработчику в Настройки → Основные →
+   VPN и управление устройством.
+
+Такая установка живёт 7 дней и работает только на своём iPhone; раздавать сотрудникам — через TestFlight.
 
 ## Падения
 
