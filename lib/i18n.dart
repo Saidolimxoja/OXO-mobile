@@ -64,6 +64,13 @@ const Map<String, List<String>> _strings = {
   'trackOff': ['Joylashuv o\'chiq', 'Жойлашув ўчиқ', 'Геолокация выключена'],
   'trackPending': ['yuborilmagan', 'юборилмаган', 'не отправлено'],
   'lastSent': ['oxirgi yuborish', 'охирги юбориш', 'последняя отправка'],
+  'batteryAsk': [
+    'Ish vaqtida joylashuv uzilmasligi uchun telefon ilovani batareyani tejash uchun o\'chirib qo\'ymasligi kerak. Keyingi oynada ruxsat bering.',
+    'Иш вақтида жойлашув узилмаслиги учун телефон иловани батареяни тежаш учун ўчириб қўймаслиги керак. Кейинги ойнада рухсат беринг.',
+    'Чтобы местоположение не прерывалось в рабочее время, телефон не должен отключать приложение ради экономии батареи. Разрешите это в следующем окне.',
+  ],
+  'batteryAllow': ['Ruxsat berish', 'Рухсат бериш', 'Разрешить'],
+  'later': ['Keyinroq', 'Кейинроқ', 'Позже'],
 
   // работа
   'newJob': ['Yangi ish', 'Янги иш', 'Новая работа'],

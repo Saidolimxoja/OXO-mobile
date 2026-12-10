@@ -17,6 +17,16 @@ class AppConfig {
   /// Сигнал «на связи» — раз в минуту, даже без GPS.
   static const pingEvery = Duration(minutes: 1);
 
+  /// Сотрудник сидит на месте и поток GPS молчит (пишет только после 20 м пути):
+  /// не реже этого трек запрашивает одну свежую точку сам.
+  static const trackKeepAliveEvery = Duration(minutes: 5);
+
+  /// Столько ждём свежую точку для трека, пока сотрудник на месте.
+  static const trackKeepAliveFixTimeout = Duration(seconds: 30);
+
+  /// Перед «Келдим» трек уходит на сервер, но плохая сеть не держит приход дольше этого.
+  static const checkInTrackFlushTimeout = Duration(seconds: 5);
+
   /// Профиль сотрудника обновляется не чаще этого при возврате в приложение.
   static const meRefreshEvery = Duration(minutes: 30);
 
