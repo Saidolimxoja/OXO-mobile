@@ -89,6 +89,8 @@ const Map<String, List<String>> _strings = {
     'По ИНН не найдено, впишите название',
   ],
   'orgNameManual': ['Tashkilot nomi', 'Ташкилот номи', 'Название организации'],
+  'orgNameRequired': ['Tashkilot nomini yozing', 'Ташкилот номини ёзинг', 'Впишите название организации'],
+  'applicantRequired': ['Murojaatchini yozing', 'Мурожаатчини ёзинг', 'Укажите заявителя'],
   'innInvalid': ['STIR 9 ta raqam bo‘lishi kerak', 'СТИР 9 та рақам бўлиши керак', 'ИНН — 9 цифр'],
   'phoneInvalid': [
     'Telefon: +998 XX XXX-XX-XX',

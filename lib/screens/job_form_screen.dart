@@ -223,9 +223,9 @@ class _JobFormScreenState extends State<JobFormScreen> {
     if (!isValidInn(_inn.text)) return t('innInvalid');
     if (_lookup == _Lookup.loading) return t('orgLookupWait');
     if (_chooseOrg && _selectedOrg == null) return t('orgChoose');
-    if (_manualOrg && _org.text.trim().isEmpty) return t('orgNameManual');
+    if (_manualOrg && _org.text.trim().isEmpty) return t('orgNameRequired');
     if (_description.text.trim().isEmpty) return t('required');
-    if (_applicant.text.trim().isEmpty) return t('required');
+    if (_applicant.text.trim().isEmpty) return t('applicantRequired');
     if (normalizeUzPhone(_applicantPhone.text) == null) return t('phoneInvalid');
 
     final started = _moment(_started);
