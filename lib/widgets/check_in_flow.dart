@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 
 import '../api/api_client.dart';
 import '../api/mobile_api.dart';
 import '../api/models.dart';
+import '../config.dart';
 import '../i18n.dart';
 import '../screens/face_capture_screen.dart';
+import '../services/track_service.dart';
 import 'feedback.dart';
 
 /// «Келдим» целиком: камера с овалом (место по GPS ищется там же), отправка селфи,
@@ -29,6 +32,7 @@ Future<bool> runCheckIn(BuildContext context, AttendanceToday today, {bool remin
   );
 
   try {
+    await _sendTrackFirst(capture.position);
     await MobileApi.instance.checkIn(capture.selfie, capture.position, capture.mode);
     navigator.pop();
     if (context.mounted) showOk(context, t('checkInSuccess'));
@@ -39,6 +43,20 @@ Future<bool> runCheckIn(BuildContext context, AttendanceToday today, {bool remin
     if (context.mounted) await _showError(context, e);
 
     return false;
+  }
+}
+
+/// Сервер сверяет «Келдим» с последней точкой трека, поэтому сначала трек уходит
+/// вместе с точкой прихода. Плохая сеть не держит приход дольше лимита: трек дойдёт
+/// со следующей отправкой.
+Future<void> _sendTrackFirst(Position position) async {
+  final track = TrackService.instance;
+
+  track.addFix(position);
+  try {
+    await track.flush().timeout(AppConfig.checkInTrackFlushTimeout);
+  } catch (_) {
+    // Не дождались или не отправили — приход всё равно отмечается
   }
 }
 

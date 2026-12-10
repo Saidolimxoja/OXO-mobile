@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 
 import '../api/mobile_api.dart';
+import '../config.dart';
 import '../i18n.dart';
+import '../services/battery_optimization.dart';
 import '../services/crash_reporter.dart';
 import '../services/session.dart';
+import '../services/track_service.dart';
 import '../settings.dart';
 import '../theme.dart';
 import '../widgets/check_in_flow.dart';
+import '../widgets/feedback.dart';
 import 'attendance_tab.dart';
 import 'home_tab.dart';
 import 'jobs_tab.dart';
@@ -79,7 +83,7 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() => _loading = false);
       CrashReporter.flush();
-      WidgetsBinding.instance.addPostFrameCallback((_) => _offerCheckIn());
+      WidgetsBinding.instance.addPostFrameCallback((_) => _offerPrompts());
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -96,7 +100,39 @@ class _MainShellState extends State<MainShell> with WidgetsBindingObserver {
 
     setState(() {});
     _homeKey.currentState?.reload();
+    await _offerPrompts();
+  }
+
+  /// После загрузки и возврата в приложение: сначала «Келдим», потом просьба о батарее.
+  Future<void> _offerPrompts() async {
     await _offerCheckIn();
+    await _offerBatteryExemption();
+  }
+
+  /// Просьба не усыплять приложение ради экономии батареи — пока идёт трек рабочего
+  /// дня и не чаще раза в день. Не поверх камеры «Келдим» и формы работы.
+  Future<void> _offerBatteryExemption() async {
+    if (!_shellOnTop) return;
+
+    try {
+      final today = ymd(tashkentNow());
+      final ask = BatteryOptimization.shouldAsk(
+        trackRunning: TrackService.instance.running,
+        exempt: await BatteryOptimization.isExempt(),
+        askedOn: await BatteryOptimization.askedOn(),
+        today: today,
+      );
+      if (!ask || !_shellOnTop) return;
+
+      // Отмечаем до диалога: возврат из системного окна снова запускает эту проверку
+      await BatteryOptimization.markAsked(today);
+      if (!mounted) return;
+
+      final allow = await confirm(context, t('batteryAsk'), yes: t('batteryAllow'), no: t('later'));
+      if (allow) await BatteryOptimization.requestExemption();
+    } catch (_) {
+      // Системный запрос недоступен — трек работает как раньше, спросим в другой день
+    }
   }
 
   /// Камера «Келдим» без нажатия кнопки. Не поверх формы работы и не второй раз,
