@@ -35,6 +35,9 @@ void main() {
       orgName: 'Ҳокимлик',
       description: 'AnyDesk',
       murojaatNo: '',
+      orgInn: '200256546',
+      applicantName: 'Али',
+      applicantPhone: '+998901234567',
       startedAt: DateTime.utc(2026, 10, 22, 9),
       finishedAt: DateTime.utc(2026, 10, 22, 9, 20),
     ).toFields();
@@ -44,6 +47,57 @@ void main() {
     expect(fields.containsKey('murojaatNo'), isFalse);
     expect(fields.containsKey('lat'), isFalse);
     expect(fields['startedAt'], '2026-10-22T09:00:00.000Z');
+  });
+
+  test('новая работа: ИНН и заявитель всегда уходят, organizationId только если выбран', () {
+    NewJob build({int? organizationId}) => NewJob(
+          kind: JobKind.offline,
+          workTypeId: 1,
+          orgName: 'Мактаб',
+          description: 'Принтер',
+          orgInn: '200256546',
+          organizationId: organizationId,
+          applicantName: 'Али',
+          applicantPhone: '+998901234567',
+          startedAt: DateTime.utc(2026, 10, 22, 9),
+          finishedAt: DateTime.utc(2026, 10, 22, 9, 20),
+        );
+
+    final manual = build().toFields();
+    expect(manual['orgInn'], '200256546');
+    expect(manual['applicantName'], 'Али');
+    expect(manual['applicantPhone'], '+998901234567');
+    expect(manual.containsKey('organizationId'), isFalse);
+
+    expect(build(organizationId: 12).toFields()['organizationId'], '12');
+  });
+
+  test('работа с сервера: ИНН читается, у старых работ его нет', () {
+    Map<String, dynamic> json(String? inn) => {
+          'id': 1,
+          'kind': 'offline',
+          'orgInn': inn,
+          'startedAt': '2026-10-22T05:00:00.000Z',
+          'finishedAt': '2026-10-22T05:40:00.000Z',
+        };
+
+    expect(Job.fromJson(json('200256546')).orgInn, '200256546');
+    expect(Job.fromJson(json(null)).orgInn, isNull);
+  });
+
+  test('OrgMatch: разбор ответа /mobile/organizations', () {
+    final org = OrgMatch.fromJson({
+      'id': 12,
+      'name': 'Андижон тумани иқтисодиёт ва молия бўлими',
+      'districtName': 'Андижон тумани',
+      'regionName': 'Андижон вилояти',
+    });
+
+    expect(org.id, 12);
+    expect(org.name, 'Андижон тумани иқтисодиёт ва молия бўлими');
+    expect(org.districtName, 'Андижон тумани');
+    expect(org.regionName, 'Андижон вилояти');
+    expect(OrgMatch.fromJson({'id': 1, 'name': 'X', 'districtName': null}).districtName, isNull);
   });
 
   test('рабочее время 09:00–18:00 по Ташкенту', () {

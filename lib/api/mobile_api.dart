@@ -62,6 +62,12 @@ class MobileApi {
     return data['address'] as String?;
   }
 
+  /// Организации с этим ИНН; пустой список, если таких нет.
+  Future<List<OrgMatch>> organizationsByInn(String inn) async {
+    final data = await _api.get('/mobile/organizations', {'inn': inn}) as List;
+    return data.map((o) => OrgMatch.fromJson(o as Map<String, dynamic>)).toList();
+  }
+
   Future<Job> createJob(NewJob job, List<File> photos) async {
     final data = await _api.multipart('/mobile/jobs', job.toFields(), photos);
     return Job.fromJson(data as Map<String, dynamic>);

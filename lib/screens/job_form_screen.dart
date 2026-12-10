@@ -174,6 +174,7 @@ class _JobFormScreenState extends State<JobFormScreen> {
         kind: _kind,
         workTypeId: _workTypeId!,
         orgName: _org.text.trim(),
+        orgInn: '', // TODO(task 6): ИНН из нового поля формы
         description: _description.text.trim(),
         murojaatNo: _murojaat.text.trim(),
         applicantName: _applicant.text.trim(),

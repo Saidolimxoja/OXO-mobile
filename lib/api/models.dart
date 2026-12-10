@@ -113,6 +113,7 @@ class Job {
   final JobKind kind;
   final WorkType? workType;
   final String orgName;
+  final String? orgInn;
   final String description;
   final String? murojaatNo;
   final String? applicantName;
@@ -130,6 +131,7 @@ class Job {
             ? WorkType.fromJson(j['workType'] as Map<String, dynamic>)
             : null,
         orgName = j['orgName'] as String? ?? '',
+        orgInn = j['orgInn'] as String?,
         description = j['description'] as String? ?? '',
         murojaatNo = j['murojaatNo'] as String?,
         applicantName = j['applicantName'] as String?,
@@ -171,15 +173,31 @@ class Stats {
         month = PeriodStats.fromJson(j['month'] as Map<String, dynamic>);
 }
 
+/// Организация из ответа `/mobile/organizations?inn=`.
+class OrgMatch {
+  final int id;
+  final String name;
+  final String? districtName;
+  final String? regionName;
+
+  OrgMatch.fromJson(Map<String, dynamic> j)
+      : id = j['id'] as int,
+        name = j['name'] as String? ?? '',
+        districtName = j['districtName'] as String?,
+        regionName = j['regionName'] as String?;
+}
+
 /// Новая работа для отправки на сервер.
 class NewJob {
   final JobKind kind;
   final int workTypeId;
   final String orgName;
+  final String orgInn;
+  final int? organizationId;
   final String description;
   final String? murojaatNo;
-  final String? applicantName;
-  final String? applicantPhone;
+  final String applicantName;
+  final String applicantPhone;
   final String? address;
   final double? lat;
   final double? lon;
@@ -190,10 +208,12 @@ class NewJob {
     required this.kind,
     required this.workTypeId,
     required this.orgName,
+    required this.orgInn,
+    this.organizationId,
     required this.description,
     this.murojaatNo,
-    this.applicantName,
-    this.applicantPhone,
+    required this.applicantName,
+    required this.applicantPhone,
     this.address,
     this.lat,
     this.lon,
@@ -205,10 +225,12 @@ class NewJob {
         'kind': kind.name,
         'workTypeId': '$workTypeId',
         'orgName': orgName,
+        'orgInn': orgInn,
+        if (organizationId != null) 'organizationId': '$organizationId',
         'description': description,
         if (murojaatNo != null && murojaatNo!.isNotEmpty) 'murojaatNo': murojaatNo!,
-        if (applicantName != null && applicantName!.isNotEmpty) 'applicantName': applicantName!,
-        if (applicantPhone != null && applicantPhone!.isNotEmpty) 'applicantPhone': applicantPhone!,
+        'applicantName': applicantName,
+        'applicantPhone': applicantPhone,
         if (address != null && address!.isNotEmpty) 'address': address!,
         if (lat != null) 'lat': '$lat',
         if (lon != null) 'lon': '$lon',
