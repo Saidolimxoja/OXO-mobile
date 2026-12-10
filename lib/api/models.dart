@@ -198,6 +198,9 @@ class NewJob {
   final String? murojaatNo;
   final String applicantName;
   final String applicantPhone;
+
+  /// Версия приложения: по ней сервер отсекает устаревшие сборки.
+  final String appVersion;
   final String? address;
   final double? lat;
   final double? lon;
@@ -214,6 +217,7 @@ class NewJob {
     this.murojaatNo,
     required this.applicantName,
     required this.applicantPhone,
+    required this.appVersion,
     this.address,
     this.lat,
     this.lon,
@@ -231,6 +235,7 @@ class NewJob {
         if (murojaatNo != null && murojaatNo!.isNotEmpty) 'murojaatNo': murojaatNo!,
         'applicantName': applicantName,
         'applicantPhone': applicantPhone,
+        'appVersion': appVersion,
         if (address != null && address!.isNotEmpty) 'address': address!,
         if (lat != null) 'lat': '$lat',
         if (lon != null) 'lon': '$lon',

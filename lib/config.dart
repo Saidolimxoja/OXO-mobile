@@ -49,6 +49,9 @@ class AppConfig {
   /// Столько отчётов о падениях ждут отправки на телефоне; старые вытесняются.
   static const maxCrashQueue = 20;
 
+  /// Бот, из которого сотрудник скачивает последнюю версию приложения.
+  static const updateBotUrl = 'https://t.me/oxo_notifications_bot';
+
   static bool get configured => apiBaseUrl.isNotEmpty;
 }
 

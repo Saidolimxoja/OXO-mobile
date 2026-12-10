@@ -9,12 +9,14 @@ import '../api/models.dart';
 import '../config.dart';
 import '../i18n.dart';
 import '../job_rules.dart';
+import '../services/client_info.dart';
 import '../services/location_service.dart';
 import '../services/session.dart';
 import '../settings.dart';
 import '../theme.dart';
 import '../widgets/feedback.dart';
 import '../widgets/org_picker_sheet.dart';
+import '../widgets/update_required_dialog.dart';
 
 /// Состояние поиска организаций по ИНН.
 enum _Lookup { idle, loading, done, failed }
@@ -219,7 +221,7 @@ class _JobFormScreenState extends State<JobFormScreen> {
   String? _validate() {
     if (_workTypeId == null) return t('chooseWorkType');
     if (!isValidInn(_inn.text)) return t('innInvalid');
-    if (_lookup == _Lookup.loading) return t('orgChoose');
+    if (_lookup == _Lookup.loading) return t('orgLookupWait');
     if (_chooseOrg && _selectedOrg == null) return t('orgChoose');
     if (_manualOrg && _org.text.trim().isEmpty) return t('orgNameManual');
     if (_description.text.trim().isEmpty) return t('required');
@@ -247,6 +249,7 @@ class _JobFormScreenState extends State<JobFormScreen> {
 
     setState(() => _sending = true);
     try {
+      final client = await ClientInfo.get();
       final job = NewJob(
         kind: _kind,
         workTypeId: _workTypeId!,
@@ -257,6 +260,7 @@ class _JobFormScreenState extends State<JobFormScreen> {
         murojaatNo: _murojaat.text.trim(),
         applicantName: _applicant.text.trim(),
         applicantPhone: normalizeUzPhone(_applicantPhone.text)!,
+        appVersion: client.appVersion,
         address: _address,
         lat: _lat,
         lon: _lon,
@@ -270,7 +274,11 @@ class _JobFormScreenState extends State<JobFormScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _sending = false);
-      showError(context, errorText(e));
+      if (isUpdateRequired(e)) {
+        await showUpdateRequiredDialog(context);
+      } else {
+        showError(context, errorText(e));
+      }
     }
   }
 

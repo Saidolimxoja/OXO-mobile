@@ -9,6 +9,7 @@ import '../i18n.dart';
 import '../screens/face_capture_screen.dart';
 import '../services/track_service.dart';
 import 'feedback.dart';
+import 'update_required_dialog.dart';
 
 /// «Келдим» целиком: камера с овалом (место по GPS ищется там же), отправка селфи,
 /// итог. Один сценарий и для кнопки на главной, и для камеры, открытой при входе.
@@ -40,7 +41,9 @@ Future<bool> runCheckIn(BuildContext context, AttendanceToday today, {bool remin
     return true;
   } catch (e) {
     navigator.pop();
-    if (context.mounted) await _showError(context, e);
+    if (context.mounted) {
+      await (isUpdateRequired(e) ? showUpdateRequiredDialog(context) : _showError(context, e));
+    }
 
     return false;
   }

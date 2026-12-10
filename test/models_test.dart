@@ -38,6 +38,7 @@ void main() {
       orgInn: '200256546',
       applicantName: 'Али',
       applicantPhone: '+998901234567',
+      appVersion: '1.4.2',
       startedAt: DateTime.utc(2026, 10, 22, 9),
       finishedAt: DateTime.utc(2026, 10, 22, 9, 20),
     ).toFields();
@@ -59,6 +60,7 @@ void main() {
           organizationId: organizationId,
           applicantName: 'Али',
           applicantPhone: '+998901234567',
+          appVersion: '1.4.2',
           startedAt: DateTime.utc(2026, 10, 22, 9),
           finishedAt: DateTime.utc(2026, 10, 22, 9, 20),
         );
@@ -70,6 +72,23 @@ void main() {
     expect(manual.containsKey('organizationId'), isFalse);
 
     expect(build(organizationId: 12).toFields()['organizationId'], '12');
+  });
+
+  test('новая работа: версия приложения уходит на сервер', () {
+    final fields = NewJob(
+      kind: JobKind.offline,
+      workTypeId: 1,
+      orgName: 'Мактаб',
+      description: 'Принтер',
+      orgInn: '200256546',
+      applicantName: 'Али',
+      applicantPhone: '+998901234567',
+      appVersion: '1.4.2',
+      startedAt: DateTime.utc(2026, 10, 22, 9),
+      finishedAt: DateTime.utc(2026, 10, 22, 9, 20),
+    ).toFields();
+
+    expect(fields['appVersion'], '1.4.2');
   });
 
   test('работа с сервера: ИНН читается, у старых работ его нет', () {

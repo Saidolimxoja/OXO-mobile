@@ -290,9 +290,19 @@ const Map<String, List<String>> _strings = {
     'Проверка лица временно недоступна, попробуйте позже',
   ],
   'err_update_required': [
-    'Ilovani yangilang: eski versiya bilan keldim belgilanmaydi',
-    'Иловани янгиланг: эски версия билан келдим белгиланмайди',
-    'Обновите приложение: старая версия не отмечает приход',
+    'Ilovaning yangi versiyasi chiqdi, yangilang',
+    'Илованинг янги версияси чиқди, янгиланг',
+    'Вышла новая версия приложения, обновите',
+  ],
+  'updateOpenBot': [
+    'Telegram botdan yuklab olish',
+    'Telegram ботдан юклаб олиш',
+    'Скачать в Telegram-боте',
+  ],
+  'orgLookupWait': [
+    'Tashkilot tekshirilmoqda…',
+    'Ташкилот текширилмоқда…',
+    'Проверяем организацию…',
   ],
 
   'notCheckedInToday': ['Bugun kelmagan', 'Бугун келмаган', 'Сегодня не пришёл'],
