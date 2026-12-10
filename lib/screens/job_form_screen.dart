@@ -8,11 +8,27 @@ import '../api/mobile_api.dart';
 import '../api/models.dart';
 import '../config.dart';
 import '../i18n.dart';
+import '../job_rules.dart';
+import '../services/client_info.dart';
 import '../services/location_service.dart';
 import '../services/session.dart';
 import '../settings.dart';
 import '../theme.dart';
 import '../widgets/feedback.dart';
+import '../widgets/org_picker_sheet.dart';
+import '../widgets/update_required_dialog.dart';
+
+/// Состояние поиска организаций по ИНН.
+enum _Lookup { idle, loading, done, failed }
+
+/// Приводит текст поля к виду `+998 XX XXX-XX-XX` по мере ввода.
+class _UzPhoneFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final text = formatUzPhone(newValue.text);
+    return TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+  }
+}
 
 /// Новая работа на сегодня: на выезде (с местом) или удалённо, 1–4 фото.
 class JobFormScreen extends StatefulWidget {
@@ -28,6 +44,7 @@ class _JobFormScreenState extends State<JobFormScreen> {
   static const _photoQuality = 75;
   static const _pickerAlreadyActive = 'already_active';
 
+  final _inn = TextEditingController();
   final _org = TextEditingController();
   final _description = TextEditingController();
   final _murojaat = TextEditingController();
@@ -40,6 +57,11 @@ class _JobFormScreenState extends State<JobFormScreen> {
   late TimeOfDay _started;
   late TimeOfDay _finished;
   final List<File> _photos = [];
+
+  _Lookup _lookup = _Lookup.idle;
+  List<OrgMatch> _orgs = const [];
+  OrgMatch? _selectedOrg;
+  String? _lookupError;
 
   double? _lat;
   double? _lon;
@@ -61,10 +83,61 @@ class _JobFormScreenState extends State<JobFormScreen> {
 
   @override
   void dispose() {
-    for (final c in [_org, _description, _murojaat, _applicant, _applicantPhone]) {
+    for (final c in [_inn, _org, _description, _murojaat, _applicant, _applicantPhone]) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  /// Организация вводится вручную, когда справочник ничего не дал или не ответил.
+  bool get _manualOrg =>
+      _lookup == _Lookup.failed || (_lookup == _Lookup.done && _orgs.isEmpty);
+
+  bool get _chooseOrg => _lookup == _Lookup.done && _orgs.length > 1;
+
+  void _onInnChanged(String _) {
+    final inn = _inn.text;
+
+    // Любое изменение ИНН обнуляет прежний поиск, выбор и ручное название
+    setState(() {
+      _lookup = _Lookup.idle;
+      _orgs = const [];
+      _selectedOrg = null;
+      _lookupError = null;
+      _org.clear();
+    });
+
+    if (isValidInn(inn)) _findOrgs();
+  }
+
+  Future<void> _findOrgs() async {
+    final inn = _inn.text;
+    setState(() {
+      _lookup = _Lookup.loading;
+      _lookupError = null;
+    });
+
+    try {
+      final orgs = await MobileApi.instance.organizationsByInn(inn);
+      // ИНН успели изменить — ответ устарел
+      if (!mounted || _inn.text != inn) return;
+      setState(() {
+        _orgs = orgs;
+        _selectedOrg = orgs.length == 1 ? orgs.first : null;
+        _lookup = _Lookup.done;
+      });
+    } catch (e) {
+      if (!mounted || _inn.text != inn) return;
+      setState(() {
+        _lookup = _Lookup.failed;
+        _lookupError = errorText(e);
+      });
+    }
+  }
+
+  Future<void> _pickOrg() async {
+    final picked = await showOrgPicker(context, _orgs);
+    if (picked != null && mounted) setState(() => _selectedOrg = picked);
   }
 
   Future<void> _locate() async {
@@ -147,7 +220,13 @@ class _JobFormScreenState extends State<JobFormScreen> {
 
   String? _validate() {
     if (_workTypeId == null) return t('chooseWorkType');
-    if (_org.text.trim().isEmpty || _description.text.trim().isEmpty) return t('required');
+    if (!isValidInn(_inn.text)) return t('innInvalid');
+    if (_lookup == _Lookup.loading) return t('orgLookupWait');
+    if (_chooseOrg && _selectedOrg == null) return t('orgChoose');
+    if (_manualOrg && _org.text.trim().isEmpty) return t('orgNameRequired');
+    if (_description.text.trim().isEmpty) return t('required');
+    if (_applicant.text.trim().isEmpty) return t('applicantRequired');
+    if (normalizeUzPhone(_applicantPhone.text) == null) return t('phoneInvalid');
 
     final started = _moment(_started);
     final finished = _moment(_finished);
@@ -170,14 +249,18 @@ class _JobFormScreenState extends State<JobFormScreen> {
 
     setState(() => _sending = true);
     try {
+      final client = await ClientInfo.get();
       final job = NewJob(
         kind: _kind,
         workTypeId: _workTypeId!,
-        orgName: _org.text.trim(),
+        orgName: _selectedOrg?.name ?? _org.text.trim(),
+        orgInn: _inn.text,
+        organizationId: _selectedOrg?.id,
         description: _description.text.trim(),
         murojaatNo: _murojaat.text.trim(),
         applicantName: _applicant.text.trim(),
-        applicantPhone: _applicantPhone.text.trim(),
+        applicantPhone: normalizeUzPhone(_applicantPhone.text)!,
+        appVersion: client.appVersion,
         address: _address,
         lat: _lat,
         lon: _lon,
@@ -191,7 +274,11 @@ class _JobFormScreenState extends State<JobFormScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _sending = false);
-      showError(context, errorText(e));
+      if (isUpdateRequired(e)) {
+        await showUpdateRequiredDialog(context);
+      } else {
+        showError(context, errorText(e));
+      }
     }
   }
 
@@ -243,12 +330,31 @@ class _JobFormScreenState extends State<JobFormScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            _field(_org, t('orgName'), tone, required: true),
+            _field(
+              _inn,
+              t('orgInn'),
+              tone,
+              required: true,
+              keyboard: TextInputType.number,
+              formatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(innLength)],
+              onChanged: _onInnChanged,
+              error: _submitted && !isValidInn(_inn.text) ? t('innInvalid') : null,
+            ),
+            _orgSection(tone),
             _field(_description, t('description'), tone, required: true, lines: 3),
             _field(_murojaat, '${t('murojaatNo')} (${t('optional')})', tone),
-            _field(_applicant, '${t('applicantName')} (${t('optional')})', tone),
-            _field(_applicantPhone, '${t('applicantPhone')} (${t('optional')})', tone,
-                keyboard: TextInputType.phone),
+            _field(_applicant, t('applicantName'), tone, required: true),
+            _field(
+              _applicantPhone,
+              t('applicantPhone'),
+              tone,
+              required: true,
+              keyboard: TextInputType.number,
+              formatters: [_UzPhoneFormatter()],
+              error: _submitted && _applicantPhone.text.trim().isNotEmpty && normalizeUzPhone(_applicantPhone.text) == null
+                  ? t('phoneInvalid')
+                  : null,
+            ),
             Row(
               children: [
                 Expanded(child: _timeBox(t('started'), _started, () => _pickTime(true), tone)),
@@ -282,6 +388,9 @@ class _JobFormScreenState extends State<JobFormScreen> {
     bool required = false,
     int lines = 1,
     TextInputType? keyboard,
+    List<TextInputFormatter>? formatters,
+    ValueChanged<String>? onChanged,
+    String? error,
   }) {
     final missing = required && _submitted && controller.text.trim().isEmpty;
     return Padding(
@@ -295,8 +404,107 @@ class _JobFormScreenState extends State<JobFormScreen> {
             minLines: lines,
             maxLines: lines,
             keyboardType: keyboard,
-            onChanged: (_) => _submitted ? setState(() {}) : null,
-            decoration: InputDecoration(errorText: missing ? t('required') : null),
+            inputFormatters: formatters,
+            onChanged: (v) {
+              onChanged?.call(v);
+              if (_submitted) setState(() {});
+            },
+            decoration: InputDecoration(errorText: error ?? (missing ? t('required') : null)),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Организация по найденному ИНН: карточка, выбор из списка или ручной ввод.
+  Widget _orgSection(Tone tone) {
+    switch (_lookup) {
+      case _Lookup.idle:
+        return const SizedBox.shrink();
+      case _Lookup.loading:
+        return const Padding(
+          padding: EdgeInsets.only(bottom: 14),
+          child: Center(child: CircularProgressIndicator()),
+        );
+      case _Lookup.failed:
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8, left: 2),
+              child: Text(
+                '${t('orgLookupFailed')}: $_lookupError',
+                style: const TextStyle(color: Brand.red, fontSize: 12.5),
+              ),
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: _findOrgs,
+                icon: const Icon(Icons.refresh_rounded, size: 18),
+                label: Text(t('retry')),
+              ),
+            ),
+            _field(_org, t('orgNameManual'), tone, required: true),
+          ],
+        );
+      case _Lookup.done:
+        if (_orgs.isEmpty) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8, left: 2),
+                child: Text(t('orgNotFound'), style: TextStyle(color: tone.muted, fontSize: 12.5)),
+              ),
+              _field(_org, t('orgNameManual'), tone, required: true),
+            ],
+          );
+        }
+
+        return _orgs.length == 1 ? _orgCard(_orgs.first, tone) : _orgChooser(tone);
+    }
+  }
+
+  Widget _orgCard(OrgMatch org, Tone tone) => Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: AppCard(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(t('orgName'),
+                  style: TextStyle(fontSize: 12.5, color: tone.muted, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 2),
+              Text(org.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+            ],
+          ),
+        ),
+      );
+
+  Widget _orgChooser(Tone tone) {
+    final selected = _selectedOrg;
+    final missing = _submitted && selected == null;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _label('${t('orgChoose')} *', tone),
+          InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: _pickOrg,
+            child: InputDecorator(
+              decoration: InputDecoration(
+                errorText: missing ? t('required') : null,
+                suffixIcon: const Icon(Icons.arrow_drop_down_rounded),
+              ),
+              child: Text(
+                selected?.name ?? t('orgChoose'),
+                style: TextStyle(color: selected == null ? tone.muted : null),
+              ),
+            ),
           ),
         ],
       ),

@@ -29,6 +29,9 @@ class TrackService extends ChangeNotifier {
   /// Писать точку не чаще чем раз в это число метров пути.
   static const _distanceFilter = 20;
 
+  /// Сервер сравнивает координаты с точностью до 6 знаков (common/geo.ts: sameCoordinates).
+  static const _coordinateScale = 1e6;
+
   /// Рабочий ли день [_day] — по календарю сервера (праздники).
   bool workingDay = false;
   String? _day;
@@ -41,16 +44,41 @@ class TrackService extends ChangeNotifier {
   DateTime? lastFixAt;
   int pending = 0;
 
+  /// Последняя записанная точка с координатами (сигналы «на связи» не в счёт) и
+  /// когда она записана: по ним решается, пора ли запросить точку самому.
+  Position? _lastPoint;
+  DateTime? _lastPointAt;
+
+  /// Когда точку запрашивали сами в последний раз: повтор координат и ошибка GPS
+  /// не должны превращать запрос раз в 5 минут в запрос каждую минуту.
+  DateTime? _keepAliveTriedAt;
+  bool _keepAliveBusy = false;
+
   StreamSubscription<Position>? _positions;
   Timer? _clock;
   Timer? _sendTimer;
-  bool _sending = false;
+  Future<void>? _inFlight;
   final List<Map<String, dynamic>> _buffer = [];
+
+  /// Отправка пачки на сервер; в тестах подменяется.
+  @visibleForTesting
+  late Future<int> Function(List<Map<String, dynamic>> samples) sendTrack = MobileApi.instance.sendTrack;
 
   static bool inWorkTime(DateTime tashkent) {
     final minutes = tashkent.hour * 60 + tashkent.minute;
     return minutes >= AppConfig.workStartMinutes && minutes < AppConfig.workEndMinutes;
   }
+
+  /// Пора ли запросить точку самому: с последней точки с координатами прошло
+  /// [AppConfig.trackKeepAliveEvery] или точек ещё не было.
+  static bool keepAliveDue(DateTime? lastPointAt, DateTime now) =>
+      lastPointAt == null || now.difference(lastPointAt) >= AppConfig.trackKeepAliveEvery;
+
+  /// Совпадают ли координаты до 6 знаков. Такой повтор ничего не говорит о месте,
+  /// а 10 одинаковых точек подряд сервер считает «замёрзшим GPS».
+  static bool sameCoordinates(double lat1, double lon1, double lat2, double lon2) =>
+      (lat1 * _coordinateScale).round() == (lat2 * _coordinateScale).round() &&
+      (lon1 * _coordinateScale).round() == (lon2 * _coordinateScale).round();
 
   bool get _today => _day == ymd(tashkentNow());
 
@@ -87,7 +115,7 @@ class TrackService extends ChangeNotifier {
     if (running) return;
 
     _positions = Geolocator.getPositionStream(locationSettings: _streamSettings()).listen(
-      _onPosition,
+      addFix,
       onError: (_) {},
     );
   }
@@ -124,9 +152,14 @@ class TrackService extends ChangeNotifier {
     _positions = null;
   }
 
-  /// Раз в минуту: сигнал «на связи» и выключение GPS после 18:00 или со сменой дня.
+  /// Раз в минуту: сигнал «на связи», точка, если сотрудник давно на месте, и
+  /// выключение GPS после 18:00 или со сменой дня.
   Future<void> _tick() async {
-    if (collecting) _add({'t': DateTime.now().toUtc().toIso8601String()});
+    if (collecting) {
+      _add({'t': DateTime.now().toUtc().toIso8601String()});
+      // Не ждём: точка ищется до 30 с, а выключение GPS в 18:00 не должно ждать её
+      unawaited(_keepAlive());
+    }
 
     if (running && !_streamNeeded) {
       await _stopStream();
@@ -146,10 +179,14 @@ class TrackService extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _onPosition(Position pos) {
+  /// Точка GPS в трек: из потока, точка «Келдим» (сервер сверяет приход с последней
+  /// точкой трека, ждать следующей точки потока нельзя) и точка, пока сотрудник на месте.
+  void addFix(Position pos) {
     lastFixAt = DateTime.now();
     if (!collecting) return;
 
+    _lastPoint = pos;
+    _lastPointAt = DateTime.now();
     _add({
       't': pos.timestamp.toUtc().toIso8601String(),
       'lat': pos.latitude,
@@ -157,6 +194,36 @@ class TrackService extends ChangeNotifier {
       'acc': pos.accuracy.round(),
       'mock': pos.isMocked,
     });
+  }
+
+  /// Поток GPS пишет только после 20 м пути и молчит, пока сотрудник сидит на месте:
+  /// раз в [AppConfig.trackKeepAliveEvery] трек берёт одну свежую точку сам. Точно
+  /// такой же повтор последней точки не пишется.
+  Future<void> _keepAlive() async {
+    final now = DateTime.now();
+    if (_keepAliveBusy || !keepAliveDue(_lastPointAt, now) || !keepAliveDue(_keepAliveTriedAt, now)) return;
+    _keepAliveBusy = true;
+    _keepAliveTriedAt = now;
+
+    try {
+      final pos = await Geolocator.getCurrentPosition(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.high,
+          timeLimit: AppConfig.trackKeepAliveFixTimeout,
+        ),
+      );
+      final last = _lastPoint;
+
+      if (last != null && sameCoordinates(last.latitude, last.longitude, pos.latitude, pos.longitude)) {
+        lastFixAt = DateTime.now();
+        return;
+      }
+      addFix(pos);
+    } catch (_) {
+      // Точки нет (GPS выключен или не успел) — попробуем через trackKeepAliveEvery
+    } finally {
+      _keepAliveBusy = false;
+    }
   }
 
   void _add(Map<String, dynamic> sample) {
@@ -171,20 +238,34 @@ class TrackService extends ChangeNotifier {
   }
 
   /// Отправляет накопленное пачками; при ошибке сети сохраняет на телефоне.
+  /// Если отправка уже идёт, дожидается её и досылает оставшееся: «Келдим» должен
+  /// уйти после точек, записанных до него.
   Future<void> flush() async {
-    if (_sending || _buffer.isEmpty) return;
-    _sending = true;
+    while (_inFlight != null) {
+      await _inFlight;
+    }
+    if (_buffer.isEmpty) return;
+
+    final send = _send();
+    _inFlight = send;
+    try {
+      await send;
+    } finally {
+      _inFlight = null;
+    }
+  }
+
+  Future<void> _send() async {
     try {
       while (_buffer.isNotEmpty) {
         final batch = _buffer.take(AppConfig.maxTrackBatch).toList();
-        await MobileApi.instance.sendTrack(batch);
+        await sendTrack(batch);
         _buffer.removeRange(0, batch.length);
         lastSentAt = DateTime.now();
       }
     } catch (_) {
       // нет сети — попробуем в следующий раз
     } finally {
-      _sending = false;
       pending = _buffer.length;
       await _saveBuffer();
       notifyListeners();
@@ -215,6 +296,9 @@ class TrackService extends ChangeNotifier {
     _buffer.clear();
     pending = 0;
     lastSentAt = null;
+    _lastPoint = null;
+    _lastPointAt = null;
+    _keepAliveTriedAt = null;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keyBuffer);
   }

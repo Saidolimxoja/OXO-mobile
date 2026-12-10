@@ -5,6 +5,14 @@ on:
   pull_request:
   push:
     branches: [main]
+  # Ручной запуск: свежий .ipa для переустановки на iPhone раз в 7 дней
+  workflow_dispatch:
+    inputs:
+      stand:
+        description: Стенд, к API которого подключится .ipa
+        type: choice
+        options: [dev, prod]
+        default: dev
 
 permissions:
   contents: read
@@ -35,10 +43,18 @@ jobs:
       - name: Тесты
         run: flutter test
 
-  # iOS собирается только на macOS: без подписи, чтобы проверить, что сборка не сломана
+  # iOS собирается только на macOS, без подписи. Готовый .ipa выкладывается в артефакты запуска:
+  # его можно подписать бесплатным Apple ID (например, в Sideloadly) и поставить на свой iPhone.
   ios-build:
     runs-on: macos-latest
     timeout-minutes: 40
+    env:
+      # На PR и пуше в main стенд не выбирается — собираем для тестового (dev)
+      IPA_NAME: HududNazorati-${{ inputs.stand || 'dev' }}-unsigned
+      # Адреса по умолчанию — те же, что у бота релизов (tools/release_bot/lib/config.dart);
+      # переопределяются переменными репозитория PROD_API_BASE_URL / DEV_API_BASE_URL
+      API_BASE_URL: ${{ inputs.stand == 'prod' && (vars.PROD_API_BASE_URL || 'https://oxo-api.saidolimxoja.uz') || (vars.DEV_API_BASE_URL || 'https://oxo-dev-api.saidolimxoja.uz') }}
+      IPA_RETENTION_DAYS: 14
     steps:
       - uses: actions/checkout@v4
 
@@ -51,4 +67,18 @@ jobs:
       - run: flutter pub get
 
       - name: Сборка iOS без подписи
-        run: flutter build ios --release --no-codesign
+        run: flutter build ios --release --no-codesign --dart-define=API_BASE_URL=$API_BASE_URL
+
+      # .ipa — это zip с папкой Payload, внутри которой лежит Runner.app
+      - name: Упаковка .ipa
+        run: |
+          mkdir Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qry "$IPA_NAME.ipa" Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.IPA_NAME }}
+          path: ${{ env.IPA_NAME }}.ipa
+          retention-days: ${{ env.IPA_RETENTION_DAYS }}
+          if-no-files-found: error
