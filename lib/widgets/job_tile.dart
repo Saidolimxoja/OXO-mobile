@@ -69,6 +69,7 @@ class _JobTileState extends State<JobTile> {
 
   List<Widget> _details(Job job, Tone tone) {
     final rows = <(String, String)>[
+      if (job.orgInn != null) (t('orgInn'), job.orgInn!),
       (t('murojaatNo'), job.murojaatNo ?? t('directAppeal')),
       if (job.applicantName != null) (t('applicantName'), job.applicantName!),
       if (job.applicantPhone != null) (t('applicantPhone'), job.applicantPhone!),
