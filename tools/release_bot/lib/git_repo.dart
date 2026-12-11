@@ -31,7 +31,7 @@ class GitRepo {
         args,
         redactor: _redactor,
         workingDirectory: workingDirectory ?? _config.repoDir,
-        environment: gitNoPromptEnv,
+        environment: {...gitNoPromptEnv, ..._config.gitAuthEnvironment},
       );
 
   /// Clones on first use, then fetches.
@@ -43,8 +43,14 @@ class GitRepo {
       await _git(['clone', _config.repoRemoteUrl, _config.repoDir], workingDirectory: _config.dataDir);
     }
 
+    // Clones made by older versions kept the token in the remote URL, i.e. in .git/config
+    await _git(['remote', 'set-url', 'origin', _config.repoRemoteUrl]);
     await _git(['fetch', '--prune', 'origin']);
   }
+
+  /// Writes the files of [sha] as a tar archive to [path] (the build gets the files only,
+  /// never the clone and its `.git`).
+  Future<void> archive(String sha, String path) => _git(['archive', '--format=tar', '--output=$path', sha]);
 
   /// Paths changed between two fetched commits.
   Future<List<String>> changedPaths(String from, String to) async {

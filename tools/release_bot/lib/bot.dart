@@ -35,14 +35,16 @@ class ReleaseBot {
     final redactor = Redactor()
       ..add(config.telegramBotToken)
       ..add(config.prBotToken)
-      ..add(config.githubToken);
+      ..add(config.githubToken)
+      ..add(config.gitAuthHeader);
     final logger = Logger(redactor);
 
     final telegram = TelegramClient(config.telegramBotToken);
     final github = GithubClient(token: config.githubToken, owner: config.githubOwner);
     final store = StateStore.load(config.stateFile, initialRecipients: config.ownerIds);
     final notifier = Notifier(telegram, logger, ownerIds: config.ownerIds);
-    final builder = ApkBuilder(config, redactor, logger);
+    final git = GitRepo(config, redactor);
+    final builder = ApkBuilder(config, git, redactor, logger);
 
     // PR notices come from a separate bot (the Dokploy one). Dokploy only sends with its
     // token and never reads updates, so this service may read them: the owners manage the
@@ -53,7 +55,7 @@ class ReleaseBot {
     final release = ReleaseService(
       config: config,
       store: store,
-      git: GitRepo(config, redactor),
+      git: git,
       github: github,
       builder: builder,
       telegram: telegram,
@@ -105,7 +107,7 @@ class ReleaseBot {
   final ({TelegramClient telegram, CommandHandler commands})? prBot;
 
   Future<void> run() async {
-    builder.prepareEnvironment();
+    await builder.prepareEnvironment();
     logger.log('Release bot started');
 
     final pr = prBot;

@@ -18,16 +18,26 @@ Map<String, String> parseProperties(String content) {
   return result;
 }
 
-/// Returns [original] with `storeFile` pointing at the keystore inside [secretsDir].
-/// Only the basename of the original `storeFile` is used (it may be a Windows path).
-String rewriteKeyProperties(String original, {required String secretsDir}) {
+const keyKeyAlias = 'keyAlias';
+
+/// `key.properties` of a PKCS12 keystore, where the key and the store share one password.
+String formatKeyProperties({required String storeFile, required String alias, required String password}) =>
+    '$keyStorePassword=$password\n$keyKeyPassword=$password\n$keyKeyAlias=$alias\n$keyStoreFile=$storeFile\n';
+
+/// File name of the keystore named by `storeFile` (the value may be a Windows path).
+String keystoreFileName(String original) {
   final storeFile = parseProperties(original)[keyStoreFile];
   if (storeFile == null || storeFile.isEmpty) {
     throw const FormatException('key.properties has no storeFile');
   }
 
-  final baseName = storeFile.split(RegExp(r'[/\\]')).last;
-  final absolute = p.posix.join(secretsDir, baseName);
+  return storeFile.split(RegExp(r'[/\\]')).last;
+}
+
+/// Returns [original] with `storeFile` pointing at the keystore inside [secretsDir].
+/// Only the basename of the original `storeFile` is used (it may be a Windows path).
+String rewriteKeyProperties(String original, {required String secretsDir}) {
+  final absolute = p.posix.join(secretsDir, keystoreFileName(original));
 
   final lines = original.split('\n').map((line) {
     final trimmed = line.trim();

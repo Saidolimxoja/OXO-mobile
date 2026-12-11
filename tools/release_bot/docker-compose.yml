@@ -22,6 +22,9 @@ services:
       DEV_API_BASE_URL:
       POLL_INTERVAL_SECONDS:
       GRADLE_JVM_ARGS:
+      WORK_DIR:
     volumes:
       - /home/server/oxo-release-bot/data:/data
       - /home/server/oxo-release-bot/secrets:/secrets:ro
+      # Build sandboxes (per-stand caches and work trees); /data stays root-only
+      - /home/server/oxo-release-bot/work:/work

@@ -10,9 +10,8 @@ FROM ghcr.io/cirruslabs/flutter:${BASE_FLUTTER_TAG}
 # Same version as .github/workflows/ci.yml
 ARG FLUTTER_VERSION=3.47.7
 
-# Runs as root: Flutter/Android SDK live in root-owned dirs of the base image and the
-# build writes to them (licenses, platform downloads), and /data is a bind mount whose
-# owner is chosen by the server, so a fixed non-root uid would break it.
+# The bot runs as root: it reads /secrets, owns /data (a bind mount whose owner is chosen
+# by the server) and switches to the per-stand build users below.
 ENV FLUTTER_SUPPRESS_ANALYTICS=true \
     CI=true
 
@@ -39,6 +38,20 @@ RUN yes | sdkmanager --install \
         "ndk;$ANDROID_NDK_VERSION" \
         "platforms;$ANDROID_EXTRA_PLATFORM" \
         "cmake;$ANDROID_CMAKE_VERSION" > /dev/null
+
+# Builds run as one unprivileged user per stand (lib/build_sandbox.dart, names in
+# Config.sandboxOf): dev code can neither read the prod signing key in /secrets nor change
+# anything a prod build runs. Each stand gets its own writable Flutter copy (Flutter writes
+# into its SDK during a build); the Android SDK stays root-owned and read-only, so a build
+# that needs a missing SDK package fails instead of downloading it: add it above.
+# Copy and chown in one layer, so every copy is stored once.
+RUN for stand in prod dev; do \
+        useradd --system --no-create-home --shell /usr/sbin/nologin "builder-$stand" \
+        && cp -a "$FLUTTER_ROOT" "/opt/flutter-$stand" \
+        && chown -R "builder-$stand:builder-$stand" "/opt/flutter-$stand" \
+        || exit 1; \
+    done \
+    && setpriv --version
 
 WORKDIR /app
 COPY tools/release_bot/pubspec.yaml tools/release_bot/pubspec.lock ./
