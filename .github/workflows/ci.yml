@@ -43,6 +43,30 @@ jobs:
       - name: Тесты
         run: flutter test
 
+  # Бот релизов (tools/release_bot) — отдельный Dart-пакет: корневой анализатор его исключает
+  release-bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tools/release_bot
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: 3.47.7
+          cache: true
+
+      - run: dart pub get
+
+      - name: Анализатор
+        run: dart analyze
+
+      - name: Тесты
+        run: dart test
+
   # iOS собирается только на macOS, без подписи. Готовый .ipa выкладывается в артефакты запуска:
   # его можно подписать бесплатным Apple ID (например, в Sideloadly) и поставить на свой iPhone.
   ios-build:

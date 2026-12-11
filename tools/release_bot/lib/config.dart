@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:path/path.dart' as p;
 
+import 'build_sandbox.dart';
 import 'stand.dart';
 
 class ConfigException implements Exception {
@@ -30,6 +33,7 @@ class Config {
     required this.pollInterval,
     required this.dataDir,
     required this.secretsDir,
+    required this.workDir,
     required this.gradleJvmArgs,
   });
 
@@ -44,6 +48,7 @@ class Config {
   static const defaultPollIntervalSeconds = 300;
   static const defaultDataDir = '/data';
   static const defaultSecretsDir = '/secrets';
+  static const defaultWorkDir = '/work';
   static const defaultGradleJvmArgs = '-Xmx3g -XX:MaxMetaspaceSize=1g';
 
   final String telegramBotToken;
@@ -64,6 +69,10 @@ class Config {
   final Duration pollInterval;
   final String dataDir;
   final String secretsDir;
+
+  /// Build sandboxes of both stands (see [BuildSandbox]); a separate mount, because
+  /// [dataDir] is root-only.
+  final String workDir;
   final String gradleJvmArgs;
 
   factory Config.fromEnv(Map<String, String> env) {
@@ -122,6 +131,7 @@ class Config {
       pollInterval: Duration(seconds: pollSeconds ?? defaultPollIntervalSeconds),
       dataDir: optional('DATA_DIR', defaultDataDir),
       secretsDir: optional('SECRETS_DIR', defaultSecretsDir),
+      workDir: optional('WORK_DIR', defaultWorkDir),
       gradleJvmArgs: optional('GRADLE_JVM_ARGS', defaultGradleJvmArgs),
     );
 
@@ -144,10 +154,33 @@ class Config {
   String get logsDir => p.join(dataDir, 'logs');
   String get symbolsRoot => p.join(dataDir, 'symbols');
   String get releasesDir => p.join(dataDir, 'releases');
-  String get gradleHome => p.join(dataDir, 'gradle');
-  String get pubCache => p.join(dataDir, 'pub-cache');
-  String get keyPropertiesSource => p.join(secretsDir, 'key.properties');
 
-  String get repoRemoteUrl =>
-      'https://x-access-token:$githubToken@github.com/$githubOwner/$mobileRepo.git';
+  /// Where the stand's signing key comes from: prod uses the mounted release key, dev a key
+  /// the bot generates once, so a dev build never gets the prod one.
+  String signingDirOf(Stand stand) => switch (stand) {
+        Stand.prod => secretsDir,
+        Stand.dev => p.join(dataDir, 'dev-signing'),
+      };
+
+  /// Users and SDK copies are created in the Dockerfile under these names.
+  BuildSandbox sandboxOf(Stand stand) => BuildSandbox(
+        stand: stand,
+        user: 'builder-${stand.name}',
+        flutterRoot: '/opt/flutter-${stand.name}',
+        root: p.join(workDir, stand.name),
+      );
+
+  /// No credentials in the URL: they would be stored in the clone's `.git/config`.
+  String get repoRemoteUrl => 'https://github.com/$githubOwner/$mobileRepo.git';
+
+  /// Value of the auth header git sends to GitHub (see [gitAuthEnvironment]).
+  String get gitAuthHeader => 'AUTHORIZATION: basic ${base64.encode(utf8.encode('x-access-token:$githubToken'))}';
+
+  /// Gives the token to the bot's own git commands through the environment (git >= 2.31),
+  /// so it is never written to disk or shown in a process list.
+  Map<String, String> get gitAuthEnvironment => {
+        'GIT_CONFIG_COUNT': '1',
+        'GIT_CONFIG_KEY_0': 'http.https://github.com/.extraheader',
+        'GIT_CONFIG_VALUE_0': gitAuthHeader,
+      };
 }

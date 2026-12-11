@@ -2,12 +2,17 @@ import java.io.FileInputStream
 import java.util.Properties
 
 // Ключ подписи release — в android/key.properties (в git не попадает, см. .gitignore).
-// Без него release подписывается отладочным ключом: так работает `flutter run --release`,
-// а build-apk.ps1 без ключа сборку не начнёт.
+// Без него release не собирается (см. preReleaseBuild ниже): общим отладочным ключом
+// Flutter обновление приложения мог бы подписать кто угодно.
 val keystorePropertiesFile = rootProject.file("key.properties")
 val keystoreProperties = Properties().apply {
     if (keystorePropertiesFile.exists()) load(FileInputStream(keystorePropertiesFile))
 }
+
+// Тестовый стенд (OXO_STAND=dev: build-apk.ps1 -Stand dev и бот релизов) — отдельное
+// приложение uz.oxo.mobile.dev: ставится рядом с боевым, а его ключ (у бота — свой) не может
+// выпустить обновление боевого
+val isDevStand = System.getenv("OXO_STAND") == "dev"
 
 plugins {
     id("com.android.application")
@@ -38,6 +43,9 @@ android {
         // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+
+        if (isDevStand) applicationIdSuffix = ".dev"
+        manifestPlaceholders["appLabel"] = if (isDevStand) "@string/app_name_dev" else "@string/app_name"
     }
 
     signingConfigs {
@@ -53,11 +61,19 @@ android {
 
     buildTypes {
         release {
-            signingConfig =
-                if (keystorePropertiesFile.exists()) signingConfigs.getByName("release")
-                else signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
             // Свои правила R8 поверх правил Flutter (см. proguard-rules.pro)
             proguardFiles("proguard-rules.pro")
+        }
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        if (!keystorePropertiesFile.exists()) {
+            throw GradleException(
+                "Нет android/key.properties: release подписывается только своим ключом (см. README, «Ключ подписи»)",
+            )
         }
     }
 }

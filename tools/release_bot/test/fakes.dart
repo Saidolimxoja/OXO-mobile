@@ -26,6 +26,7 @@ Config testConfig(String dataDir, {List<int> ownerIds = const [ownerId]}) => Con
       pollInterval: const Duration(seconds: Config.defaultPollIntervalSeconds),
       dataDir: dataDir,
       secretsDir: Config.defaultSecretsDir,
+      workDir: Config.defaultWorkDir,
       gradleJvmArgs: Config.defaultGradleJvmArgs,
     );
 

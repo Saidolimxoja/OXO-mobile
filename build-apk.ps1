@@ -51,9 +51,15 @@ foreach ($name in $Stand) {
 
   Write-Output "=== $name : $apiUrl"
 
-  flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 `
-    --obfuscate --split-debug-info=$symbols `
-    --dart-define=API_BASE_URL=$apiUrl
+  # android/app/build.gradle.kts: dev — отдельное приложение uz.oxo.mobile.dev («… DEV»)
+  $env:OXO_STAND = $name
+  try {
+    flutter build apk --release --split-per-abi --target-platform android-arm,android-arm64 `
+      --obfuscate --split-debug-info=$symbols `
+      --dart-define=API_BASE_URL=$apiUrl
+  } finally {
+    Remove-Item Env:OXO_STAND -ErrorAction SilentlyContinue
+  }
   if ($LASTEXITCODE -ne 0) { throw "Сборка $name завершилась с ошибкой" }
 
   New-Item -ItemType Directory -Force $outDir | Out-Null

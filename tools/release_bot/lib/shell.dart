@@ -18,18 +18,21 @@ class CommandFailure implements Exception {
 const _utf8 = Utf8Codec(allowMalformed: true);
 
 /// Runs a command and feeds every output line (stdout and stderr) to [onLine].
+/// With [includeParentEnvironment] false the command sees only [environment].
 Future<int> streamProcess(
   String executable,
   List<String> args, {
   required void Function(String line) onLine,
   String? workingDirectory,
   Map<String, String>? environment,
+  bool includeParentEnvironment = true,
 }) async {
   final process = await Process.start(
     executable,
     args,
     workingDirectory: workingDirectory,
     environment: environment,
+    includeParentEnvironment: includeParentEnvironment,
   );
 
   final readers = [process.stdout, process.stderr].map(
@@ -46,12 +49,14 @@ Future<String> captureProcess(
   required Redactor redactor,
   String? workingDirectory,
   Map<String, String>? environment,
+  bool includeParentEnvironment = true,
 }) async {
   final result = await Process.run(
     executable,
     args,
     workingDirectory: workingDirectory,
     environment: environment,
+    includeParentEnvironment: includeParentEnvironment,
     stdoutEncoding: _utf8,
     stderrEncoding: _utf8,
   );
